@@ -234,6 +234,13 @@ describe("runStructuralLint — link suggestions", () => {
     expect(mockReadFile).not.toHaveBeenCalled()
   })
 
+  it("accepts links to existing aggregate pages without counting their generated links as inbound", async () => {
+    const pages = [makeFileNode("index.md", "[[a]]"), makeFileNode("a.md", "[[index#Recent|back]]")]
+    mockListDirectory.mockResolvedValue(pages.map(p => p.node))
+    mockReadFile.mockImplementation(async path => pages.find(p => p.node.path === path)?.content ?? "")
+    expect(await runStructuralLint("/project")).toEqual([expect.objectContaining({ type: "orphan", page: "a.md" })])
+  })
+
   it("suggests the closest existing page for a broken wikilink", async () => {
     const pages = [
       makeFileNode("transformer.md", "---\ntitle: Transformer\n---\n# Transformer\nAttention model."),

@@ -265,3 +265,10 @@ git merge upstream/main
 - [#847](https://github.com/nashsu/llm_wiki/issues/847) Linux 先检查托盘动态库。托盘不可用时，关闭确认中的后台运行选项改为最小化。
 - [#848](https://github.com/nashsu/llm_wiki/issues/848) 区分结构修复和人工审阅。语义问题使用 PAGES 指定的文件，审阅中的通用建页或合并操作在已有目标时打开原文。缺失页仍可建页。内容冲突需人工编辑，未引入自动合并。
 - [#870](https://github.com/nashsu/llm_wiki/issues/870) 本分支的四种语言 README 与 package.json 已统一要求 Node.js 22.13 或更新版本。
+
+## v0.9.7 后的上游历史问题复核
+
+- [#699](https://github.com/nashsu/llm_wiki/issues/699) 切换项目时按顺序完成状态恢复，等审阅、检查结果和聊天记录加载完毕再启用自动保存。手动刷新审阅前先保存待写入的修改。若审阅文件读取失败，暂停对该文件的覆盖，修复或从备份恢复 `.llm-wiki/review.json` 后重新加载。
+- [#185](https://github.com/nashsu/llm_wiki/issues/185) 旧版聊天迁移按会话和消息 ID 合并，冲突时保留本机记录。先原子写入各会话文件，再更新索引，成功后才清理旧文件。中断后可重试。原有每个会话保存最近 100 条消息的策略不变。
+- [#837](https://github.com/nashsu/llm_wiki/issues/837) 源内容哈希未变但缓存记录的部分页面缺失时，补页保留仍存在的已记录正文页。索引和日志仍可更新。缓存丢失或源内容变化时走正常导入流程。此修复不判断不同名称是否指向同一概念。
+- [#337](https://github.com/nashsu/llm_wiki/issues/337) 结构检查按页面路径识别章节链接、本页锚点和索引、日志目标。修复链接保留章节与别名，建页时排除章节后缀。检查只确认目标页面存在，不验证章节标题。

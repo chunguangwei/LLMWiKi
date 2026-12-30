@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react"
+import { useState, useEffect, useRef } from "react"
 import { open } from "@tauri-apps/plugin-dialog"
 import { invoke } from "@tauri-apps/api/core"
 import { disable as disableAutostart, enable as enableAutostart, isEnabled as isAutostartEnabled } from "@tauri-apps/plugin-autostart"
@@ -119,10 +119,13 @@ function App() {
     try {
       const savedReview = await loadReviewItems(proj.path)
       if (savedReview.length > 0 && isCurrentProject(proj)) {
-        useReviewStore.getState().setItems(savedReview)
+        // Background tasks may have queued reviews while the file was loading.
+        const review = useReviewStore.getState()
+        review.setItems([...savedReview, ...review.items])
       }
     } catch (err) {
       console.warn("[startup] failed to load review items:", err)
+      if (isCurrentProject(proj)) void appDialog.alert({ message: i18n.t("review.loadError") })
     }
 
     try {
@@ -601,7 +604,19 @@ function App() {
     init()
   }, [])
 
-  async function handleProjectOpened(proj: WikiProject) {
+  // A second switch must not flush the reset stores of a half-open project.
+  const transition = useRef<Promise<void>>(Promise.resolve())
+  function queueTransition(action: () => Promise<void>) {
+    const next = transition.current.then(action)
+    transition.current = next.catch(() => {})
+    return next
+  }
+
+  function handleProjectOpened(proj: WikiProject) {
+    return queueTransition(() => openProjectStores(proj))
+  }
+
+  async function openProjectStores(proj: WikiProject) {
     // Flush the OUTGOING project's review/lint/chat state to disk and suspend
     // auto-save before reset empties the stores — otherwise the debounced
     // writers would persist empty arrays back over the old project's pending
@@ -759,9 +774,7 @@ function App() {
       } catch (err) {
         console.error("Failed to load file tree:", err)
       }
-      // Load lightweight chat preferences before first paint so the chat
-      // controls reflect the user's saved tool toggles. The heavier per-
-      // conversation history load is deferred below.
+      // Load chat preferences before restoring the conversations below.
       try {
         const savedChatPreferences = await loadChatPreferences(proj.path)
         useChatStore.getState().setUseWebSearch(savedChatPreferences.useWebSearch)
@@ -782,10 +795,9 @@ function App() {
       } catch {
         // ignore, start fresh
       }
-      // Chat history must be hydrated before auto-save resumes. Otherwise the
-      // empty store created by resetProjectState() can be persisted over
-      // conversations.json before the deferred loader restores old chats.
-      await hydrateProjectChatStore(proj)
+      // Never arm auto-save or allow another transition until all three
+      // persisted stores have finished loading, including large review lists.
+      await Promise.all([hydrateProjectChatStore(proj), hydrateProjectSideStores(proj)])
     }, () => {
       // If project loading fails after resetProjectState() and before persisted
       // review/lint/chat state has been restored, do not leave auto-save armed
@@ -795,10 +807,6 @@ function App() {
       setSelectedFile(null)
     })
     void hydrateScheduledImportAfterOpen(proj)
-    // Heavy side-store hydration happens after the project shell is allowed
-    // to render. Each write has a stale-project guard so a fast project switch
-    // cannot apply old review/lint/chat state to the new project.
-    void hydrateProjectSideStores(proj)
   }
 
   async function handleSelectRecent(proj: WikiProject) {
@@ -825,7 +833,11 @@ function App() {
     }
   }
 
-  async function handleSwitchProject() {
+  function handleSwitchProject() {
+    return queueTransition(closeProjectStores)
+  }
+
+  async function closeProjectStores() {
     import("@/lib/project-file-sync").then(({ stopAllProjectFileSync }) => {
       stopAllProjectFileSync()
     }).catch(() => {})

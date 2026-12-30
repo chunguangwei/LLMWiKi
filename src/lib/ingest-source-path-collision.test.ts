@@ -432,6 +432,37 @@ describe("autoIngest source summary paths", () => {
     expect(allSummaries).toContain("project-b/config.yaml")
   })
 
+  it("restores missing outputs without replacing an unchanged source's surviving pages", async () => {
+    if (!tmp) throw new Error("missing temp project")
+    const sourcePath = tmp.path + "/raw/sources/project-a/config.yaml"
+    sourceMarkers = ["complete notes", "short summary"]
+    generationSuffix = "---FILE: wiki/entities/restore.md---\n---\ntitle: Restore\n---\n# Restore\n---END FILE---"
+    await autoIngest(tmp.path, sourcePath, useWikiStore.getState().llmConfig)
+    const summary = tmp.path + "/wiki/sources/" + sourceSummarySlugFromIdentity("project-a/config.yaml") + ".md"
+    const original = await fs.readFile(summary, "utf8") + "\n## User notes\nPreserve this."
+    await writeFileRaw(summary, original)
+    const lost = tmp.path + "/wiki/entities/restore.md"
+    await fs.unlink(lost)
+    await autoIngest(tmp.path, sourcePath, useWikiStore.getState().llmConfig)
+    expect(await fs.readFile(lost, "utf8")).toContain("Restore")
+    expect(await fs.readFile(summary, "utf8")).toBe(original)
+  })
+
+  it("retries an omitted missing output instead of caching a partial repair", async () => {
+    if (!tmp) throw new Error("missing temp project")
+    const sourcePath = tmp.path + "/raw/sources/project-a/config.yaml"
+    const block = "---FILE: wiki/entities/missing.md---\n---\ntitle: Missing\n---\n# Missing\n---END FILE---"
+    generationSuffix = block
+    await autoIngest(tmp.path, sourcePath, useWikiStore.getState().llmConfig)
+    const lost = tmp.path + "/wiki/entities/missing.md"
+    await fs.unlink(lost)
+    generationSuffix = ""
+    await autoIngest(tmp.path, sourcePath, useWikiStore.getState().llmConfig)
+    generationSuffix = block
+    await autoIngest(tmp.path, sourcePath, useWikiStore.getState().llmConfig)
+    expect(await fs.readFile(lost, "utf8")).toContain("Missing")
+  })
+
   it("replaces stale content when a corrected source solely owns the page", async () => {
     if (!tmp) throw new Error("missing temp project")
     const sourcePath = `${tmp.path}/raw/sources/project-a/config.yaml`

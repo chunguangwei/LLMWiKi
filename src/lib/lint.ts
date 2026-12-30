@@ -11,7 +11,7 @@ import {
   type StructuralLintFinding,
   type StructuralLintPage,
 } from "@/lib/lint-structural-core"
-import type { LintConfig } from "@/lib/lint-config"
+import { DEFAULT_LINT_CONFIG, type LintConfig } from "@/lib/lint-config"
 
 export interface LintResult {
   type: "orphan" | "broken-link" | "no-outlinks" | "semantic"
@@ -167,20 +167,21 @@ export async function runStructuralLint(
   }
 
   const wikiFiles = flattenMdFiles(tree)
-  // Exclude index.md and log.md from orphan checks
-  const contentFiles = wikiFiles.filter(
-    (f) => f.name !== "index.md" && f.name !== "log.md"
-  )
-
   const pages: StructuralLintPage[] = []
 
-  for (let index = 0; index < contentFiles.length; index += 1) {
+  for (let index = 0; index < wikiFiles.length; index += 1) {
     if (options.signal?.aborted) throw new DOMException("Structural lint cancelled", "AbortError")
-    const f = contentFiles[index]
+    const f = wikiFiles[index]
     try {
-      const content = await readFile(f.path)
       const shortName = getRelativePath(f.path, wikiRoot)
       const slug = relativeToSlug(shortName)
+      // Aggregate pages are valid targets but should not generate findings.
+      if (shortName === "index.md" || shortName === "log.md") {
+        pages.push({ shortName, slug, title: slug, outlinks: [], tokens: [] })
+        options.onProgress?.(index + 1, wikiFiles.length * 2)
+        continue
+      }
+      const content = await readFile(f.path)
       const title = extractTitle(content, shortName)
       const outlinks = extractWikilinks(content)
       const slugName = getFileName(slug)
@@ -189,11 +190,12 @@ export async function runStructuralLint(
     } catch {
       // skip unreadable files
     }
-    options.onProgress?.(index + 1, contentFiles.length * 2)
+    options.onProgress?.(index + 1, wikiFiles.length * 2)
   }
   return runStructuralWorker(pages, {
     ...options,
-    onProgress: (completed, total) => options.onProgress?.(contentFiles.length + completed, contentFiles.length + total),
+    config: { ...DEFAULT_LINT_CONFIG, ...options.config, ignorePages: [...(options.config?.ignorePages ?? []), "index.md", "log.md"] },
+    onProgress: (completed, total) => options.onProgress?.(wikiFiles.length + completed, wikiFiles.length + total),
   })
 }
 

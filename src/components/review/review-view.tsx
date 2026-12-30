@@ -78,15 +78,19 @@ export function ReviewView() {
     setRefreshing(true)
     try {
       const { loadReviewItems } = await import("@/lib/persist")
-      const loaded = await loadReviewItems(project.path)
+      const { flushPendingReview } = await import("@/lib/auto-save")
+      await flushPendingReview(project.path)
+      const loaded = await loadReviewItems(project.path, items.length > 0)
+      if (useWikiStore.getState().project !== project || useReviewStore.getState().items !== items) return
       setItems(loaded)
       setSelectedReviewIds(new Set())
     } catch (err) {
       console.error("Failed to refresh review items:", err)
+      if (useWikiStore.getState().project === project) void appDialog.alert({ message: t("review.loadError") })
     } finally {
       setRefreshing(false)
     }
-  }, [project, refreshing, setItems])
+  }, [appDialog, items, project, refreshing, setItems, t])
 
   const preview = useFindingPreview("review")
   const handleResolve = useCallback(async (id: string, action: string) => {

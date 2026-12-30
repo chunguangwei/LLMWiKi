@@ -578,6 +578,7 @@
     "title": "Review",
     "clearResolved": "Clear resolved",
     "refresh": "Refresh",
+    "loadError": "Could not read .llm-wiki/review.json. Review saves are paused. Check the file or restore a backup, then refresh Review.",
     "refreshHint": "Reload review items from disk",
     "selectPending": "Select pending",
     "selectItem": "Select {{title}}",

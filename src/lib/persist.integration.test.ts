@@ -76,6 +76,12 @@ describe("review persistence — round-trip", () => {
     ])
   })
 
+  it("a later switch-time flush wins over a concurrent 4,000-item auto-save", async () => {
+    const items = Array.from({ length: 4000 }, (_, index) => makeReview({ title: "Item " + index }))
+    await Promise.all([saveReviewItems(tmp.path, items), saveReviewItems(tmp.path, [makeReview({ title: "Latest" })])])
+    expect((await loadReviewItems(tmp.path)).map(entry => entry.title)).toEqual(["Latest"])
+  })
+
   it("creates the .llm-wiki directory on first save", async () => {
     expect(await fileExists(`${tmp.path}/.llm-wiki`)).toBe(false)
     await saveReviewItems(tmp.path, [makeReview()])
@@ -87,10 +93,21 @@ describe("review persistence — round-trip", () => {
     expect(loaded).toEqual([])
   })
 
-  it("returns empty array when the file is corrupted JSON", async () => {
-    await writeFileRaw(`${tmp.path}/.llm-wiki/review.json`, "{not valid json")
-    const loaded = await loadReviewItems(tmp.path)
-    expect(loaded).toEqual([])
+  it("distinguishes a missing review file on refresh from a new project", async () => {
+    await expect(loadReviewItems(tmp.path, true)).rejects.toThrow()
+    await expect(saveReviewItems(tmp.path, [])).rejects.toThrow()
+  })
+
+  it("does not flush an empty queue over a review file that failed to load", async () => {
+    const path = tmp.path + "/.llm-wiki/review.json"
+    await writeFileRaw(path, "{bad")
+    await expect(loadReviewItems(tmp.path)).rejects.toThrow()
+    await expect(saveReviewItems(tmp.path, [])).rejects.toThrow()
+    expect(await readFileRaw(path)).toBe("{bad")
+    await writeFileRaw(path, "[]")
+    await loadReviewItems(tmp.path)
+    await saveReviewItems(tmp.path, [makeReview()])
+    expect(await loadReviewItems(tmp.path)).toHaveLength(1)
   })
 
   it("preserves Unicode titles through JSON round-trip", async () => {
@@ -214,6 +231,42 @@ describe("chat persistence — round-trip (new format)", () => {
   function makeMsg(id: string, convId: string, content: string): DisplayMessage {
     return { id, role: "user", content, timestamp: 0, conversationId: convId }
   }
+
+  it("merges legacy chats without replacing newer local conversations or messages", async () => {
+    await saveChatHistory(tmp.path, [makeConv("same", "new"), makeConv("private")], [makeMsg("n", "same", "new")])
+    const shared = tmp.path + "/.llm-wiki"
+    await writeFileRaw(shared + "/conversations.json", JSON.stringify([makeConv("same", "old"), makeConv("other")]))
+    await writeFileRaw(shared + "/chats/same.json", JSON.stringify([makeMsg("o", "same", "old")]))
+    await writeFileRaw(shared + "/chats/other.json", JSON.stringify([makeMsg("a", "other", "imported")]))
+    for (let run = 0; run < 2; run++) {
+      const loaded = await loadChatHistory(tmp.path)
+      expect(loaded.conversations.map(c => c.title)).toEqual(["new", "conv", "conv"])
+      expect(loaded.messages.map(m => m.content)).toEqual(["new", "old", "imported"])
+    }
+  })
+
+  it("preserves local messages on ID collisions and removes legacy files after success", async () => {
+    const shared = tmp.path + "/.llm-wiki"
+    await saveChatHistory(tmp.path, [makeConv("c")], [makeMsg("same", "c", "local")])
+    await writeFileRaw(shared + "/conversations.json", JSON.stringify([makeConv("c")]))
+    await writeFileRaw(shared + "/chats/c.json", JSON.stringify([makeMsg("same", "c", "legacy")]))
+    const loaded = await loadChatHistory(tmp.path)
+    expect(loaded.messages.map(m => m.content)).toEqual(["local"])
+    expect(await fileExists(shared + "/conversations.json")).toBe(false)
+    expect(await fileExists(shared + "/chats/c.json")).toBe(false)
+  })
+
+  it("keeps failed legacy imports retryable without corrupting the local index", async () => {
+    await saveChatHistory(tmp.path, [makeConv("private")], [])
+    const shared = tmp.path + "/.llm-wiki"
+    await writeFileRaw(shared + "/conversations.json", JSON.stringify([makeConv("other")]))
+    await writeFileRaw(shared + "/chats/other.json", "{bad")
+    expect((await loadChatHistory(tmp.path)).conversations.map(c => c.id)).toEqual(["private"])
+    expect(await fileExists(shared + "/conversations.json")).toBe(true)
+    expect(await readFileRaw(shared + "/chats/other.json")).toBe("{bad")
+    await writeFileRaw(shared + "/chats/other.json", JSON.stringify([makeMsg("a", "other", "retry")]))
+    expect((await loadChatHistory(tmp.path)).messages[0].content).toBe("retry")
+  })
 
   it("writes conversations.json + per-conversation chats/<id>.json", async () => {
     await saveChatHistory(

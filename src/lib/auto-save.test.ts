@@ -23,6 +23,7 @@ vi.mock("./persist", () => ({ saveReviewItems, saveLintItems, saveChatHistory, s
 
 import {
   setupAutoSave,
+  flushPendingReview,
   flushAndSuspendAutoSave,
   resumeAutoSave,
   runWithSuspendedAutoSave,
@@ -61,6 +62,14 @@ beforeEach(() => {
 })
 
 describe("auto-save project-switch guard", () => {
+  it("persists pending review edits once before a manual reload", async () => {
+    setProjectPath("/proj/A")
+    useReviewStore.setState({ items: [review("saved")] })
+    await flushPendingReview("/proj/A")
+    vi.runAllTimers()
+    expect(saveReviewItems).toHaveBeenCalledExactlyOnceWith("/proj/A", [review("saved")])
+  })
+
   it("flushes current review state to the outgoing project before suspend", async () => {
     setProjectPath("/proj/A")
     useReviewStore.setState({ items: [review("a1"), review("a2")] })

@@ -1,5 +1,5 @@
 import { readFile, writeFile, fileExists } from "@/commands/fs"
-import { normalizePath, isAbsolutePath } from "@/lib/path-utils"
+import { normalizePath, isAbsolutePath, getRelativePath } from "@/lib/path-utils"
 
 /**
  * SHA256-based ingest cache.
@@ -80,33 +80,30 @@ export async function checkIngestCache(
   sourceFileName: string,
   sourceContent: string,
 ): Promise<string[] | null> {
+  return (await inspectIngestCache(projectPath, sourceFileName, sourceContent)).files
+}
+
+// An output missing on disk invalidates a cache hit, not the source hash.
+// In that case rebuild missing pages without regenerating surviving copies.
+export async function inspectIngestCache(
+  projectPath: string,
+  sourceFileName: string,
+  sourceContent: string,
+): Promise<{ files: string[] | null; previousOutputs?: ReadonlySet<string> }> {
   const cache = await loadCache(projectPath)
-  const entry = cache.entries[sourceFileName]
-  if (!entry) return null
-
-  const currentHash = await sha256(sourceContent)
-  if (entry.hash !== currentHash) return null
-
+  const entry = cache?.entries?.[sourceFileName]
+  if (!entry || !Array.isArray(entry.filesWritten) || entry.filesWritten.some(path => typeof path !== "string")
+      || entry.hash !== await sha256(sourceContent)) {
+    return { files: null }
+  }
   const pp = normalizePath(projectPath)
   for (const filePath of entry.filesWritten) {
-    const fullPath = isAbsolutePath(filePath)
-      ? normalizePath(filePath)
-      : `${pp}/${filePath}`
-    try {
-      if (!(await fileExists(fullPath))) {
-        console.log(
-          `[ingest-cache] cache miss for ${sourceFileName}: ${filePath} no longer on disk`,
-        )
-        return null
-      }
-    } catch {
-      // If the existence check itself fails, fall back to re-ingest —
-      // safer than trusting a stale cache entry.
-      return null
+    const fullPath = isAbsolutePath(filePath) ? normalizePath(filePath) : `${pp}/${filePath}`
+    if (!await fileExists(fullPath, { strict: true }).catch(() => false)) {
+      return { files: null, previousOutputs: new Set(entry.filesWritten.map(path => getRelativePath(path, pp))) }
     }
   }
-
-  return entry.filesWritten
+  return { files: entry.filesWritten }
 }
 
 /**

@@ -12,6 +12,20 @@ function page(index: number, total: number): StructuralLintPage {
 }
 
 describe("computeStructuralLint", () => {
+  it("resolves headings and relative paths when counting inbound links", () => {
+    const pages = [
+      { ...page(0, 3), outlinks: ["wiki/entities/page-1.md#Intro", "./entities/page-2#Details", "#Here"] },
+      { ...page(1, 3), outlinks: ["page-0"] },
+      { ...page(2, 3), outlinks: ["page-0"] },
+    ]
+    expect(computeStructuralLint(pages)).toEqual([])
+  })
+
+  it("does not hide a broken qualified path behind an unrelated basename", () => {
+    const findings = computeStructuralLint([{ ...page(0, 2), outlinks: ["other/page-1"] }, page(1, 2)])
+    expect(findings).toContainEqual(expect.objectContaining({ type: "broken-link", brokenTarget: "other/page-1" }))
+  })
+
   it("finds typo candidates without scanning unrelated page names", () => {
     const pages = [
       { ...page(0, 2), shortName: "transformer.md", slug: "transformer", title: "Transformer", outlinks: [] },

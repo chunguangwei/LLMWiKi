@@ -24,6 +24,11 @@ beforeEach(() => {
 })
 
 describe("rewriteWikilinkTarget", () => {
+  it("keeps the heading and display alias when correcting a page path", () => {
+    expect(rewriteWikilinkTarget("[[old#Intro|start]] [[old#End]]", "old#Intro", "new.md")).toBe("[[new#Intro|start]] [[old#End]]")
+    expect(stubRelativePathFromBrokenTarget("entities/topic#Intro")).toBe("entities/topic.md")
+  })
+
   it("rewrites a matching wikilink and preserves aliases", () => {
     const out = rewriteWikilinkTarget(
       "See [[transfomer|the Transformer page]] and [[attention]].",

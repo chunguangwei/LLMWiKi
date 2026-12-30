@@ -40,6 +40,7 @@ function fileName(path: string): string {
 
 function normalizeTarget(target: string): string {
   return target.replace(/\\/g, "/")
+    .replace(/^\.\//, "")
     .replace(/^wiki\//i, "")
     .replace(/\.md$/i, "")
     .trim()
@@ -112,19 +113,23 @@ export function computeStructuralLint(
   pages.forEach((page, index) => {
     const basename = fileName(page.shortName).replace(/\.md$/i, "")
     slugMap.set(normalizeTarget(page.slug), index)
-    slugMap.set(normalizeTarget(basename), index)
+    if (!slugMap.has(normalizeTarget(basename))) slugMap.set(normalizeTarget(basename), index)
     for (const token of page.tokenSet) addToIndex(tokenIndex, token, index)
     for (const value of [page.slug, page.shortName, page.title]) {
       for (const fragment of fragments(value)) addToIndex(fragmentIndex, fragment, index)
     }
   })
 
+  function resolveLink(link: string) {
+    const target = normalizeTarget(link.split("#")[0].trim())
+    return slugMap.get(target)
+  }
+
   const inboundCounts = new Map<number, number>()
   for (const page of pages) {
     for (const link of page.outlinks) {
-      const target = slugMap.get(normalizeTarget(link))
-        ?? slugMap.get(normalizeTarget(fileName(link).replace(/\.md$/i, "")))
-      if (target !== undefined) inboundCounts.set(target, (inboundCounts.get(target) ?? 0) + 1)
+      const target = resolveLink(link)
+      if (target != null) inboundCounts.set(target, (inboundCounts.get(target) ?? 0) + 1)
     }
   }
 
@@ -139,7 +144,7 @@ export function computeStructuralLint(
       const weight = token.length > 1 ? 1 : SINGLE_CJK_TOKEN_WEIGHT
       for (const candidate of matches) scores.set(candidate, (scores.get(candidate) ?? 0) + weight)
     }
-    const existing = new Set(page.outlinks.map(normalizeTarget))
+    const existing = new Set(page.outlinks.map(link => normalizeTarget(link.split("#")[0])))
     let best: { page: IndexedPage; score: number } | undefined
     for (const candidateIndex of topCandidates(scores, pageIndex)) {
       const candidate = pages[candidateIndex]
@@ -205,15 +210,14 @@ export function computeStructuralLint(
       })
     }
     for (const link of ignored ? [] : page.outlinks) {
-      const basename = fileName(link).replace(/\.md$/i, "")
-      if (slugMap.has(normalizeTarget(link)) || slugMap.has(normalizeTarget(basename))) continue
+      if (link.trim().startsWith("#") || resolveLink(link) != null) continue
       results.push({
         type: "broken-link",
         severity: "warning",
         page: page.shortName,
         detail: `Broken link: [[${link}]] — target page not found.`,
         brokenTarget: link,
-        suggestedTarget: brokenCandidate(link)?.shortName,
+        suggestedTarget: brokenCandidate(link.split("#")[0])?.shortName,
       })
     }
     if (pageIndex % 25 === 0 || pageIndex === pages.length - 1) {

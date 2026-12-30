@@ -536,6 +536,7 @@
     "title": "Revisione",
     "clearResolved": "Rimuovi i risolti",
     "refresh": "Aggiorna",
+    "loadError": "Impossibile leggere .llm-wiki/review.json. Salvataggio delle revisioni sospeso. Controlla il file o ripristina un backup, poi aggiorna Revisione.",
     "refreshHint": "Ricarica dal disco gli elementi da revisionare",
     "selectPending": "Seleziona quelli in sospeso",
     "selectItem": "Seleziona {{title}}",

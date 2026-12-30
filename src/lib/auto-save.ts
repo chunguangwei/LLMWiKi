@@ -80,6 +80,14 @@ export async function runWithSuspendedAutoSave<T>(
   }
 }
 
+// Refresh must not read an older disk snapshot over the last second of edits.
+export async function flushPendingReview(projectPath: string): Promise<void> {
+  if (!reviewTimer || suspended || useWikiStore.getState().project?.path !== projectPath) return
+  clearTimeout(reviewTimer)
+  reviewTimer = null
+  await saveReviewItems(projectPath, useReviewStore.getState().items)
+}
+
 export function setupAutoSave(): void {
   // Auto-save review items (debounced 1s)
   useReviewStore.subscribe((state) => {
@@ -87,6 +95,7 @@ export function setupAutoSave(): void {
     const projectPath = useWikiStore.getState().project?.path
     if (reviewTimer) clearTimeout(reviewTimer)
     reviewTimer = setTimeout(() => {
+      reviewTimer = null
       if (projectPath) {
         saveReviewItems(projectPath, state.items).catch(() => {})
       }

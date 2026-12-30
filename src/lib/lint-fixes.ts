@@ -19,7 +19,7 @@ export function lintTarget(item: Pick<LintItem, "type" | "page" | "affectedPages
 }
 
 export function lintLinkTarget(target: string): string {
-  return normalizePath(target)
+  return normalizePath(target.split("#")[0].trim())
     .replace(/^wiki\//i, "")
     .replace(/\.md$/i, "")
     .trim()
@@ -53,12 +53,17 @@ export function rewriteWikilinkTarget(
   suggestedTarget: string,
 ): string {
   const broken = normalizedLintLinkTarget(brokenTarget)
+  const fragment = brokenTarget.indexOf("#")
+  const requestedHeading = fragment < 0 ? "" : brokenTarget.slice(fragment).trim()
   const replacement = lintLinkTarget(suggestedTarget)
   return content.replace(
     /\[\[([^\]|]+?)(\|[^\]]+?)?\]\]/g,
     (match, rawTarget: string, rawAlias?: string) => {
       if (normalizedLintLinkTarget(rawTarget) !== broken) return match
-      return `[[${replacement}${rawAlias ?? ""}]]`
+      const hash = rawTarget.indexOf("#")
+      const heading = hash < 0 ? "" : rawTarget.slice(hash)
+      if (requestedHeading && heading.trim() !== requestedHeading) return match
+      return `[[${replacement}${heading}${rawAlias ?? ""}]]`
     },
   )
 }

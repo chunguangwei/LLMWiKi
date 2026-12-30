@@ -578,6 +578,7 @@
     "title": "待审阅",
     "clearResolved": "清除已解决",
     "refresh": "刷新",
+    "loadError": "无法读取 .llm-wiki/review.json，已暂停保存审阅列表。请检查文件或恢复备份，再点击待审阅中的刷新。",
     "refreshHint": "从磁盘重新加载审阅项",
     "selectPending": "选择待处理项",
     "selectItem": "选择 {{title}}",

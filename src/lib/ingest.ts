@@ -24,7 +24,7 @@ import {
   sourceSummarySlugFromIdentity,
 } from "@/lib/source-identity"
 import { parseSources, writeSources } from "@/lib/sources-merge"
-import { checkIngestCache, saveIngestCache } from "@/lib/ingest-cache"
+import { inspectIngestCache, saveIngestCache } from "@/lib/ingest-cache"
 import { sanitizeIngestedFileContent } from "@/lib/ingest-sanitize"
 import { mergePageContent, type MergeFn } from "@/lib/page-merge"
 import { withProjectLock } from "@/lib/project-mutex"
@@ -813,7 +813,7 @@ async function autoIngestImpl(
   // re-running them costs only the extraction time and converges the
   // source-summary page on the current pipeline's contract regardless
   // of when the file was first ingested.
-  const cachedFiles = await checkIngestCache(pp, sourceIdentity, sourceContent)
+  const { files: cachedFiles, previousOutputs } = await inspectIngestCache(pp, sourceIdentity, sourceContent)
   console.log(`[ingest:diag] cache check for "${sourceIdentity}":`, cachedFiles === null ? "MISS (full pipeline)" : `HIT (${cachedFiles.length} cached files)`)
   if (cachedFiles !== null) {
     return runCommit(async () => {
@@ -1269,6 +1269,7 @@ async function autoIngestImpl(
     activityId,
     onFileWritten,
     previouslyCompletedPaths.includes(sourceSummaryPath),
+    previousOutputs,
   )
   throwIfIngestAborted(signal, activityId)
   const writtenPaths = uniqueNormalizedPaths([
@@ -1348,6 +1349,7 @@ async function autoIngestImpl(
           activityId,
           onFileWritten,
           writtenPaths.includes(sourceSummaryPath),
+          previousOutputs,
         )
         // Match successful writes against the paths requested from the model,
         // not the final on-disk paths. writeFileBlocks may legitimately rewrite
@@ -1444,9 +1446,11 @@ async function autoIngestImpl(
     const date = new Date().toISOString().slice(0, 10)
     const fallbackContent = buildFallbackSourceSummary(sourceIdentity, analysis, date)
     try {
-      await writeFile(sourceSummaryFullPath, fallbackContent)
+      if (!await fileExists(sourceSummaryFullPath, { strict: true })) {
+        await writeFile(sourceSummaryFullPath, fallbackContent)
+        onFileWritten?.(sourceSummaryPath)
+      }
       writtenPaths.push(sourceSummaryPath)
-      onFileWritten?.(sourceSummaryPath)
     } catch {
       // non-critical
     }
@@ -1545,7 +1549,12 @@ async function autoIngestImpl(
     hardFailures.length === 0 &&
     unrecoveredTruncatedPaths.length === 0
   ) {
-    await saveIngestCache(pp, sourceIdentity, sourceContent, writtenPaths)
+    // Retain the source's prior output list even if a regeneration omitted
+    // some files. Otherwise a partial repair becomes a permanent cache hit.
+    const cachePaths = previousOutputs
+      ? uniqueNormalizedPaths([...previousOutputs, ...writtenPaths])
+      : writtenPaths
+    await saveIngestCache(pp, sourceIdentity, sourceContent, cachePaths)
     await clearGenerationCheckpoint(generationProgressPath)
     if (longSourceCheckpointPath) {
       await clearLongSourceCheckpoint(longSourceCheckpointPath)
@@ -2102,6 +2111,7 @@ async function writeFileBlocks(
   activityId?: string,
   onFileWritten?: (relativePath: string) => void,
   summaryAlreadyWritten = false,
+  previousOutputs?: ReadonlySet<string>,
 ): Promise<{
   writtenPaths: string[]
   completedInputPaths: string[]
@@ -2235,6 +2245,15 @@ async function writeFileBlocks(
 
     const fullPath = `${projectPath}/${relativePath}`
     try {
+      if (previousOutputs?.has(relativePath) && !isLogPath(relativePath) && !isListingPath(relativePath)
+          && await fileExists(fullPath, { strict: true })) {
+        // #837: keep hand edits and multi-source text byte-for-byte. Record
+        // the surviving output in the next cache but do not report a write.
+        writtenPaths.push(relativePath)
+        completedInputPaths.push(rawRelativePath)
+        if (relativePath === sourceSummaryPath) summaryWritten = true
+        continue
+      }
       if (isLogPath(relativePath)) {
         const existing = await tryReadFile(fullPath)
         const appended = existing ? `${existing}\n\n${content.trim()}` : content.trim()

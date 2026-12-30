@@ -1,4 +1,4 @@
-import { writeFile, readFile, createDirectory, deleteFile, fileExists, listDirectory } from "@/commands/fs"
+import { writeFile, writeFileAtomic, readFile, createDirectory, deleteFile, fileExists, listDirectory } from "@/commands/fs"
 import { normalizeReviewItems, type ReviewItem } from "@/stores/review-store"
 import type { LintItem } from "@/stores/lint-store"
 import type { DisplayMessage, Conversation } from "@/stores/chat-store"
@@ -50,20 +50,50 @@ async function ensureLocalDir(projectPath: string): Promise<void> {
   await createDirectory(chatsDir(projectPath)).catch(() => {})
 }
 
-export async function saveReviewItems(projectPath: string, items: ReviewItem[]): Promise<void> {
-  const pp = normalizePath(projectPath)
-  await ensureSharedDir(pp)
-  await writeFile(`${sharedDir(pp)}/review.json`, JSON.stringify(items, null, 2))
+// Serialize reads and writes per project. A slow debounced save must never
+// finish after a newer switch-time flush. Keep failed reads distinct from [].
+const operations = new Map<string, Promise<unknown>>()
+const unreadableReviews = new Set<string>()
+
+async function serialize<T>(pp: string, work: () => Promise<T>): Promise<T> {
+  const previous = operations.get(pp)
+  const pending = previous ? previous.then(work, work) : work()
+  operations.set(pp, pending)
+  try {
+    return await pending
+  } finally {
+    if (operations.get(pp) === pending) operations.delete(pp)
+  }
 }
 
-export async function loadReviewItems(projectPath: string): Promise<ReviewItem[]> {
+export async function saveReviewItems(projectPath: string, items: ReviewItem[]): Promise<void> {
   const pp = normalizePath(projectPath)
-  try {
-    const content = await readFile(`${sharedDir(pp)}/review.json`)
-    return normalizeReviewItems(JSON.parse(content) as ReviewItem[])
-  } catch {
-    return []
-  }
+  return serialize("review:" + pp, async () => {
+    if (unreadableReviews.has(pp)) throw new Error("Reload review.json before saving")
+    await ensureSharedDir(pp)
+    await writeFileAtomic(`${sharedDir(pp)}/review.json`, JSON.stringify(items, null, 2))
+  })
+}
+
+export async function loadReviewItems(projectPath: string, requireExisting = false): Promise<ReviewItem[]> {
+  const pp = normalizePath(projectPath)
+  const path = `${sharedDir(pp)}/review.json`
+  return serialize("review:" + pp, async () => {
+    try {
+      if (!await fileExists(path, { strict: true })) {
+        if (requireExisting || unreadableReviews.has(pp)) throw new Error("Missing review.json")
+        return []
+      }
+      const parsed = JSON.parse(await readFile(path))
+      if (!Array.isArray(parsed)) throw new Error("Invalid review.json")
+      const items = normalizeReviewItems(parsed)
+      unreadableReviews.delete(pp)
+      return items
+    } catch (error) {
+      unreadableReviews.add(pp)
+      throw error
+    }
+  })
 }
 
 export async function saveLintItems(projectPath: string, items: LintItem[]): Promise<void> {
@@ -208,7 +238,7 @@ function stripPersistedMessageImages(msg: DisplayMessage): DisplayMessage {
  */
 export async function deleteChatConversation(projectPath: string, convId: string): Promise<void> {
   const pp = normalizePath(projectPath)
-  await deleteFile(chatFile(pp, convId)).catch(() => {})
+  await serialize("chat:" + pp, () => deleteFile(chatFile(pp, convId)).catch(() => {}))
 }
 
 export async function saveChatHistory(
@@ -217,9 +247,11 @@ export async function saveChatHistory(
   messages: DisplayMessage[]
 ): Promise<void> {
   const pp = normalizePath(projectPath)
-  await ensureLocalDir(pp)
+  return serialize("chat:" + pp, () => writeChatHistory(pp, conversations, messages))
+}
 
-  await writeFile(conversationsFile(pp), JSON.stringify(conversations, null, 2))
+async function writeChatHistory(pp: string, conversations: Conversation[], messages: DisplayMessage[]) {
+  await ensureLocalDir(pp)
 
   const byConversation = new Map<string, DisplayMessage[]>()
   for (const msg of messages) {
@@ -234,8 +266,9 @@ export async function saveChatHistory(
   for (const [convId, msgs] of byConversation) {
     // Keep last 100 messages per conversation
     const toSave = msgs.slice(-100)
-    await writeFile(chatFile(pp, convId), JSON.stringify(toSave, null, 2))
+    await writeFileAtomic(chatFile(pp, convId), JSON.stringify(toSave, null, 2))
   }
+  await writeFileAtomic(conversationsFile(pp), JSON.stringify(conversations, null, 2))
 }
 
 /**
@@ -245,35 +278,57 @@ export async function saveChatHistory(
  */
 async function migrateLegacyChats(pp: string): Promise<void> {
   const legacyConvFile = `${sharedDir(pp)}/conversations.json`
-  if (!(await fileExists(legacyConvFile).catch(() => false))) {
-    return
-  }
-  await ensureLocalDir(pp)
-  try {
-    const convContent = await readFile(legacyConvFile)
-    await writeFile(conversationsFile(pp), convContent)
-    const conversations = JSON.parse(convContent) as Conversation[]
-    for (const conv of conversations) {
-      const legacyChat = `${sharedDir(pp)}/chats/${conv.id}.json`
-      if (await fileExists(legacyChat).catch(() => false)) {
-        try {
-          const msgContent = await readFile(legacyChat)
-          await writeFile(chatFile(pp, conv.id), msgContent)
-          await deleteFile(legacyChat).catch(() => {})
-        } catch {
-          // skip this one, keep going
-        }
-      }
+  async function readList<T extends { id: string }>(path: string): Promise<T[]> {
+    if (!await fileExists(path, { strict: true })) return []
+    const value = JSON.parse(await readFile(path))
+    if (!Array.isArray(value) || value.some(row => !row || typeof row.id !== "string" || !row.id)) {
+      throw new Error("Invalid chat data")
     }
-    await deleteFile(legacyConvFile).catch(() => {})
-    // chats dir cleanup is best-effort; deleteFile on dir may fail and that's fine
-  } catch {
-    // leave legacy alone, retry next time
+    return value
+  }
+  try {
+    if (!await fileExists(legacyConvFile, { strict: true })) return
+    const legacy = await readList<Conversation>(legacyConvFile)
+    const local = await readList<Conversation>(conversationsFile(pp))
+    const conversations = new Map(local.map(conv => [conv.id, conv]))
+    const migrated: string[] = []
+    await ensureLocalDir(pp)
+    for (const conv of legacy) {
+      if (/[/\\:]/.test(conv.id) || conv.id === ".." || conv.id === ".") throw new Error("Invalid conversation id")
+      const oldPath = `${sharedDir(pp)}/chats/${conv.id}.json`
+      if (await fileExists(oldPath, { strict: true })) {
+        const incoming = await readList<DisplayMessage>(oldPath)
+        const destination = chatFile(pp, conv.id)
+        const messages = await readList<DisplayMessage>(destination)
+        const ids = new Set(messages.map(message => message.id))
+        for (const msg of incoming) {
+          if (!ids.has(msg.id)) {
+            messages.push(msg)
+            ids.add(msg.id)
+          }
+        }
+        messages.sort((a, b) => a.timestamp - b.timestamp)
+        await writeFileAtomic(destination, JSON.stringify(messages, null, 2))
+        migrated.push(oldPath)
+      }
+      if (!conversations.has(conv.id)) conversations.set(conv.id, conv)
+    }
+    // Commit the merged index last. Any earlier failure leaves the legacy
+    // files available for an idempotent retry, including partial migrations.
+    await writeFileAtomic(conversationsFile(pp), JSON.stringify([...conversations.values()], null, 2))
+    for (const path of migrated) await deleteFile(path)
+    await deleteFile(legacyConvFile)
+  } catch (error) {
+    console.warn("[persist] Chat migration incomplete, will retry:", error)
   }
 }
 
 export async function loadChatHistory(projectPath: string): Promise<PersistedChatData> {
   const pp = normalizePath(projectPath)
+  return serialize("chat:" + pp, () => readChatHistory(pp))
+}
+
+async function readChatHistory(pp: string): Promise<PersistedChatData> {
   await migrateLegacyChats(pp)
 
   try {
