@@ -6,6 +6,10 @@
 
 ## 当前发布记录
 
+2026-12-30 发布的 [v0.9.6](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.6) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.6.md)。
+
+### 上一版本
+
 2026-12-30 发布的 [v0.9.5](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.5) 已通过三平台 CI、四平台构建和浏览器扩展打包。21 个发布附件、13 个更新条目和 9 个签名文件均已核对，详见 [发布记录](release-0.9.5.md)。
 
 ## 1. 下载最新版（终端用户视角）
