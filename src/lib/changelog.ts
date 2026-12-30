@@ -56,6 +56,24 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.8",
+    date: "2026-12-30",
+    highlights: {
+      en: [
+        "Project switches, refreshes and page deletions preserve pending review edits. Unreadable review files are protected from automatic overwrites.",
+        "Older chats merge with local history and retain their conversation assignments.",
+        "Repairing missing pages for an unchanged source preserves existing pages recorded in its cache.",
+        "Link checks recognize page paths and section links. Repairs preserve headings and aliases.",
+      ],
+      zh: [
+        "切换项目、刷新列表和删除页面时保留待保存的审阅修改。审阅文件读取失败时暂停覆盖并提示恢复。",
+        "迁移旧版聊天时合并本地记录，修复部分历史消息归属错误。",
+        "源内容未变且缓存可用时，补建缺失页面会保留缓存中仍存在的正文页。",
+        "减少页面路径和章节链接误报，修复链接时保留章节与别名。",
+      ],
+    },
+  },
+  {
     version: "0.9.7",
     date: "2026-12-30",
     highlights: {

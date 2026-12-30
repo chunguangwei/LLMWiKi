@@ -156,7 +156,11 @@ async function pruneDeletedPagesFromReviews(
     return pathKey(`${projectPath}/wiki/${relative}`)
   }
   try {
-    const reviews = await loadReviewItems(projectPath)
+    // The live list may have edits still waiting for the debounce timer.
+    const { useWikiStore } = await import("@/stores/wiki-store")
+    const active = useWikiStore.getState().project
+    const live = active && pathKey(active.path) === projectKey
+    const reviews = live ? useReviewStore.getState().items : await loadReviewItems(projectPath)
     let changed = false
     const remaining = reviews.flatMap((item) => {
       if (!item.affectedPages?.length) return [item]
@@ -166,11 +170,9 @@ async function pruneDeletedPagesFromReviews(
       return affectedPages.length > 0 ? [{ ...item, affectedPages }] : []
     })
     if (!changed) return
+    // Update before yielding so a late write cannot reset newer edits.
+    if (live) useReviewStore.getState().setItems(remaining)
     await saveReviewItems(projectPath, remaining)
-    const activeProject = (await import("@/stores/wiki-store")).useWikiStore.getState().project
-    if (activeProject && pathKey(activeProject.path) === projectKey) {
-      useReviewStore.getState().setItems(remaining)
-    }
   } catch (err) {
     console.warn("[wiki-delete] failed to prune orphaned reviews:", err)
   }

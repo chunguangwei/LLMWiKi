@@ -491,6 +491,29 @@ describe("cascadeDeleteWikiPagesWithRefs", () => {
     expect(bobWrite[1]).not.toContain("[[alice-chen-1]]")
   })
 
+  it("preserves unsaved reviews when pruning the active project", async () => {
+    const { useWikiStore } = await import("@/stores/wiki-store")
+    const { useReviewStore } = await import("@/stores/review-store")
+    const previous = useWikiStore.getState().project
+    const original = useReviewStore.getState().items
+    try {
+      useWikiStore.setState({ project: { path: PROJECT, name: "test", id: "test" } })
+      useReviewStore.getState().setItems(["removed", "recent"].map(title => ({
+        id: title, type: "confirm", title, description: "", options: [], resolved: true, createdAt: 1,
+        affectedPages: [title === "removed" ? "entities/a.md" : "entities/b.md"],
+      })))
+      mockReadFile.mockResolvedValue("---\ntitle: A\n---\n")
+      mockListDirectory.mockResolvedValue([])
+      mockLoadReviewItems.mockResolvedValue([{ id: "stale", affectedPages: ["entities/a.md"] }])
+      await cascadeDeleteWikiPagesWithRefs(PROJECT, [PROJECT + "/wiki/entities/a.md"])
+      expect(useReviewStore.getState().items.map(i => i.title)).toEqual(["recent"])
+      expect(mockSaveReviewItems).toHaveBeenCalledWith(PROJECT, [expect.objectContaining({ title: "recent", resolved: true })])
+    } finally {
+      useWikiStore.setState({ project: previous })
+      useReviewStore.setState({ items: original })
+    }
+  })
+
   it("removes deleted affected pages and drops reviews that become orphaned", async () => {
     const target = `${PROJECT}/wiki/entities/a.md`
     mockReadFile.mockImplementation(async (path: string) => {

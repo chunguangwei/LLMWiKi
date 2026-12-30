@@ -110,6 +110,20 @@ describe("review persistence — round-trip", () => {
     expect(await loadReviewItems(tmp.path)).toHaveLength(1)
   })
 
+  it("loads older review rows without optional UI fields", async () => {
+    await writeFileRaw(tmp.path + "/.llm-wiki/review.json", JSON.stringify([{ title: "Old", type: "confirm" }]))
+    expect(await loadReviewItems(tmp.path)).toMatchObject([{ title: "Old", description: "", options: [] }])
+  })
+
+  it("protects structurally invalid review rows from rendering and overwrite", async () => {
+    const path = tmp.path + "/.llm-wiki/review.json"
+    const data = JSON.stringify([{ ...makeReview(), options: null }])
+    await writeFileRaw(path, data)
+    await expect(loadReviewItems(tmp.path)).rejects.toThrow()
+    await expect(saveReviewItems(tmp.path, [])).rejects.toThrow()
+    expect(await readFileRaw(path)).toBe(data)
+  })
+
   it("preserves Unicode titles through JSON round-trip", async () => {
     const items = [
       makeReview({ id: "r-zh", title: "注意力机制", description: "Transformer 核心" }),
@@ -243,6 +257,16 @@ describe("chat persistence — round-trip (new format)", () => {
       expect(loaded.conversations.map(c => c.title)).toEqual(["new", "conv", "conv"])
       expect(loaded.messages.map(m => m.content)).toEqual(["new", "old", "imported"])
     }
+  })
+
+  it("keeps legacy messages without conversation IDs in the owning chat after saving", async () => {
+    const shared = tmp.path + "/.llm-wiki"
+    await writeFileRaw(shared + "/conversations.json", JSON.stringify([makeConv("owner")]))
+    await writeFileRaw(shared + "/chats/owner.json", JSON.stringify([{ ...makeMsg("a", "owner", "hi"), conversationId: undefined }]))
+    const loaded = await loadChatHistory(tmp.path)
+    await saveChatHistory(tmp.path, loaded.conversations, loaded.messages)
+    expect((await loadChatHistory(tmp.path)).messages[0].conversationId).toBe("owner")
+    expect(await fileExists(tmp.path + "/.llm-wiki-local/chats/undefined.json")).toBe(false)
   })
 
   it("preserves local messages on ID collisions and removes legacy files after success", async () => {

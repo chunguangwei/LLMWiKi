@@ -84,8 +84,19 @@ export async function loadReviewItems(projectPath: string, requireExisting = fal
         if (requireExisting || unreadableReviews.has(pp)) throw new Error("Missing review.json")
         return []
       }
-      const parsed = JSON.parse(await readFile(path))
-      if (!Array.isArray(parsed)) throw new Error("Invalid review.json")
+      const rows = JSON.parse(await readFile(path))
+      if (!Array.isArray(rows)) throw new Error("Invalid review.json")
+      // Older review producers omit empty descriptions and option lists.
+      const parsed = rows.map(row => ({ description: "", options: [], ...row }))
+      if (parsed.some(item =>
+        !item || typeof item.title !== "string" || typeof item.type !== "string" ||
+        typeof item.description !== "string" || !Array.isArray(item.options) ||
+        item.options.some((opt: unknown) => !opt || typeof opt !== "object" ||
+          !("action" in opt) || typeof opt.action !== "string" ||
+          !("label" in opt) || typeof opt.label !== "string") ||
+        [item.affectedPages, item.searchQueries].some(list => list != null &&
+          (!Array.isArray(list) || list.some(value => typeof value !== "string")))
+      )) throw new Error("Invalid review.json")
       const items = normalizeReviewItems(parsed)
       unreadableReviews.delete(pp)
       return items
@@ -303,7 +314,7 @@ async function migrateLegacyChats(pp: string): Promise<void> {
         const ids = new Set(messages.map(message => message.id))
         for (const msg of incoming) {
           if (!ids.has(msg.id)) {
-            messages.push(msg)
+            messages.push({ ...msg, conversationId: conv.id })
             ids.add(msg.id)
           }
         }
@@ -340,7 +351,7 @@ async function readChatHistory(pp: string): Promise<PersistedChatData> {
       try {
         const msgContent = await readFile(chatFile(pp, conv.id))
         const msgs = JSON.parse(msgContent) as DisplayMessage[]
-        allMessages.push(...msgs)
+        allMessages.push(...msgs.map(msg => ({ ...msg, conversationId: conv.id })))
       } catch {
         // Conversation file missing, skip
       }
