@@ -102,6 +102,8 @@ function localMineruV1Base(endpoint: string | undefined): string {
 async function mineruHeaders(token: string): Promise<HeadersInit> {
   return {
     "Content-Type": "application/json",
+    // With unsafe-headers, an empty Origin suppresses the WebView origin (#849).
+    Origin: "",
     Authorization: `Bearer ${token}`,
   }
 }

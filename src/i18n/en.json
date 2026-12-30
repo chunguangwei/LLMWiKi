@@ -552,6 +552,8 @@
     "selectItem": "Select {{page}}",
     "selectedCount": "{{count}} selected",
     "fixSelected": "Fix selected",
+    "sendToReview": "Send to Review",
+    "manualReview": "Some selected issues need manual review. Deselect them or send the selection to Review.",
     "sendSelectedToReview": "Send selected to Review",
     "ignoreSelected": "Ignore selected",
     "openEdit": "Open & Edit",

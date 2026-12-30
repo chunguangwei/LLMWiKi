@@ -457,7 +457,7 @@ pub async fn search_project_inner(
     let mut vector_hits = 0;
     if let Some(embedding) = query_embedding {
         if !embedding.is_empty() {
-            match search_by_embedding(&project_path, embedding, limit.max(10)).await {
+            match search_by_embedding(&project_path, embedding, MAX_RESULTS).await {
                 Ok(vector_results) => {
                     vector_hits = vector_results.len();
                     for (idx, vr) in vector_results.iter().enumerate() {
@@ -780,7 +780,7 @@ fn blend_graph_results(
 
     let seed_paths: Vec<String> = ranked_results
         .iter()
-        .take(limit.min(MAX_GRAPH_SEEDS))
+        .take(MAX_GRAPH_SEEDS)
         .map(|result| normalize_path(&result.path))
         .collect();
     let seed_set: BTreeSet<String> = seed_paths.iter().cloned().collect();
@@ -811,7 +811,7 @@ fn blend_graph_results(
             .unwrap_or(std::cmp::Ordering::Equal)
             .then_with(|| path_a.cmp(path_b))
     });
-    candidates.truncate(graph_result_quota(limit, vector_hits));
+    candidates.truncate(graph_result_quota(MAX_RESULTS, vector_hits));
     if candidates.is_empty() {
         ranked_results.truncate(limit);
         return 0;
@@ -827,15 +827,7 @@ fn blend_graph_results(
         existing.insert(path, result);
     }
 
-    let graph_count = candidates.len();
-    let base_limit = limit.saturating_sub(graph_count);
-    let mut base_results: Vec<ProjectSearchResult> = ranked_paths
-        .iter()
-        .filter(|path| !selected_paths.contains(*path))
-        .filter_map(|path| existing.get(path).cloned())
-        .take(base_limit)
-        .collect();
-
+    let mut graph_results = Vec::with_capacity(candidates.len());
     for (path, graph_score) in candidates {
         if let Some(result) = existing.remove(&path) {
             let mut result = result;
@@ -844,7 +836,7 @@ fn blend_graph_results(
                 .unwrap_or_default()
                 .into_iter()
                 .collect();
-            base_results.push(result);
+            graph_results.push(result);
             continue;
         }
         let Some(page) = pages.get(&path) else {
@@ -856,7 +848,7 @@ fn blend_graph_results(
             .into_iter()
             .collect::<Vec<_>>();
         let related = related_titles.join(", ");
-        base_results.push(ProjectSearchResult {
+        graph_results.push(ProjectSearchResult {
             path: page.path.clone(),
             title: page.title.clone(),
             snippet: format!("Graph neighbor of {related}"),
@@ -868,7 +860,31 @@ fn blend_graph_results(
             graph_related_to: related_titles,
         });
     }
-    *ranked_results = base_results;
+    // Build one deterministic ranking for every topK (#829). Interleave
+    // neighbors at fixed quota boundaries, keeping the first hit direct.
+    let mut direct = ranked_paths
+        .into_iter()
+        .filter(|path| !selected_paths.contains(path))
+        .filter_map(|path| existing.remove(&path));
+    let mut neighbors = graph_results.into_iter();
+    let mut graph_count = 0;
+    for rank in 1..=limit {
+        if graph_count < graph_result_quota(rank, vector_hits) {
+            if let Some(hit) = neighbors.next() {
+                ranked_results.push(hit);
+                graph_count += 1;
+                continue;
+            }
+        }
+        if let Some(hit) = direct.next() {
+            ranked_results.push(hit);
+        } else if let Some(hit) = neighbors.next() {
+            ranked_results.push(hit);
+            graph_count += 1;
+        } else {
+            break;
+        }
+    }
     graph_count
 }
 
@@ -2240,6 +2256,39 @@ mod tests {
         assert_eq!(search_mode(true, 3, 0), "vector");
         assert_eq!(search_mode(false, 3, 0), "hybrid");
         assert_eq!(search_mode(false, 0, 1), "hybrid");
+    }
+
+    #[test]
+    fn graph_ranking_is_a_stable_prefix_for_every_limit() {
+        let mut pages = BTreeMap::new();
+        let mut hits = Vec::new();
+        for i in 0..60 {
+            let path = format!("wiki/page-{i}.md");
+            pages.insert(path.clone(), GraphPage {
+                path: path.clone(),
+                title: format!("page-{i}"),
+                content: String::new(),
+                links: vec![format!("page-{}", i + 38)],
+            });
+            if i < 40 {
+                hits.push(result(&path));
+            }
+        }
+        for vectors in [0, 12, 50] {
+            let mut full = hits.clone();
+            blend_graph_results(&mut full, &pages, MAX_RESULTS, vectors, false);
+            assert!(full.len() >= 40);
+            for k in 1..=MAX_RESULTS {
+                let mut prefix = hits.clone();
+                let count = blend_graph_results(&mut prefix, &pages, k, vectors, false);
+                assert_eq!(prefix.len(), k.min(full.len()));
+                assert_eq!(count, prefix.iter().filter(|r| !r.graph_related_to.is_empty()).count());
+                for (a, b) in prefix.iter().zip(&full) {
+                    assert_eq!(a.path, b.path);
+                    assert_eq!(a.score, b.score);
+                }
+            }
+        }
     }
 
     #[test]

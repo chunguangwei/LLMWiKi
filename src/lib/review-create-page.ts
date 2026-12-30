@@ -120,3 +120,14 @@ export async function availableReviewPageFileName(
   }
   throw new Error("Could not allocate a unique wiki page filename")
 }
+
+// A generic create/fix option on an existing-page finding must not create
+// a query page from the finding title. Missing-page reviews still create drafts.
+export function reviewTargetAction(item: Pick<ReviewItem, "type" | "affectedPages">, action: string): string {
+  const page = item.affectedPages?.find(value => value.trim())
+  if (!page || item.type === "missing-page") return action
+  if (/^(?:create[ _-]?page|创建页面|新建页面|(?:fix|merge|update|edit)(?:[ _-].*)?|(?:修复|合并|更新|编辑).*)$/i.test(action.trim())) {
+    return `open:${page}`
+  }
+  return action
+}

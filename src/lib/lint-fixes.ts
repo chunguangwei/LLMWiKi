@@ -1,7 +1,22 @@
+import type { LintItem } from "@/stores/lint-store"
 import { createDirectory, fileExists, writeFile } from "@/commands/fs"
 import { getFileName, normalizePath } from "@/lib/path-utils"
 import { makeQuerySlug } from "@/lib/wiki-filename"
 import { inferWikiTypeFromPath } from "@/lib/wiki-page-types"
+
+export function canAutoFix(item: Pick<LintItem, "type" | "suggestedSource" | "suggestedTarget" | "brokenTarget">): boolean {
+  switch (item.type) {
+    case "orphan": return !!item.suggestedSource
+    case "no-outlinks": return !!item.suggestedTarget
+    case "broken-link": return !!item.brokenTarget
+    default: return false
+  }
+}
+
+// Semantic lint stores a finding title in page. Only PAGES names real files.
+export function lintTarget(item: Pick<LintItem, "type" | "page" | "affectedPages">): string | undefined {
+  return item.type === "semantic" ? item.affectedPages?.find(page => page.trim()) : item.page
+}
 
 export function lintLinkTarget(target: string): string {
   return normalizePath(target)

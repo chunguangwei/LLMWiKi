@@ -1,3 +1,4 @@
+import { httpCompat } from "./scripts/http-compat.ts"
 import path from "path"
 import { readFileSync } from "fs"
 import { defineConfig } from "vite"
@@ -8,14 +9,15 @@ const host = process.env.TAURI_DEV_HOST
 
 // Read version from package.json at config-load time so the Settings
 // UI can show the running app version without duplicating the string.
-const pkgJson = JSON.parse(readFileSync(path.resolve(__dirname, "package.json"), "utf-8"))
+const pkgJson = JSON.parse(readFileSync(path.resolve(import.meta.dirname, "package.json"), "utf-8"))
 
 // https://vitejs.dev/config/
 export default defineConfig(async () => ({
-  plugins: [react(), tailwindcss()],
+  optimizeDeps: { exclude: ["@tauri-apps/plugin-http"] },
+  plugins: [httpCompat(), react(), tailwindcss()],
 
   resolve: {
-    alias: { "@": path.resolve(__dirname, "./src") },
+    alias: { "@": path.resolve(import.meta.dirname, "./src") },
   },
 
   define: {

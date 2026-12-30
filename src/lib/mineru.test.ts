@@ -980,6 +980,9 @@ describe("testMineruConnection", () => {
     }))
 
     await expect(testMineruConnection("token")).resolves.toBeUndefined()
+    const headers = new Headers(mockHttpFetch.mock.calls[0][1]?.headers)
+    expect(headers.get("origin")).toBe("")
+    expect(headers.get("authorization")).toBe("Bearer token")
   })
 
   it("includes HTTP status and response body when connection test transport fails", async () => {

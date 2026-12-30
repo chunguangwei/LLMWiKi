@@ -686,7 +686,7 @@ pub fn run() {
             // backend is reachable if tray setup or another integration fails.
             clip_server::start_clip_server(app.handle().clone());
             api_server::start_api_server(app.handle().clone());
-            let tray_available = match tray::create_tray(app.handle()) {
+            let tray_available = match run_guarded("create_tray", || tray::create_tray(app.handle())) {
                 Ok(()) => true,
                 Err(err) => {
                     eprintln!("[tray] system tray unavailable, continuing without it: {err}");
@@ -834,23 +834,26 @@ pub fn run() {
                     _ => {
                         tauri::async_runtime::spawn(async move {
                             use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+                            let can_hide = tray_available(&win);
                             let confirmed = app
                                 .dialog()
                                 .message(
-                                    "Quit LLM Wiki? Choose Quit to exit. Choose Hide Window to keep background features running.",
+                                    "Quit LLM Wiki? You can keep background features running instead.",
                                 )
                                 .title("LLM Wiki")
                                 .buttons(MessageDialogButtons::OkCancelCustom(
                                     "Quit".to_string(),
-                                    "Hide Window".to_string(),
+                                    (if can_hide { "Hide Window" } else { "Minimize" }).to_string(),
                                 ))
                                 .kind(tauri_plugin_dialog::MessageDialogKind::Warning)
                                 .blocking_show();
 
                             if confirmed {
                                 markdown_save_exit::request_exit(&app);
-                            } else {
+                            } else if can_hide {
                                 let _ = win.hide();
+                            } else {
+                                let _ = win.minimize();
                             }
                         });
                     }

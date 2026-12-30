@@ -24,6 +24,8 @@ import { normalizePath } from "@/lib/path-utils"
 import { refreshProjectFileTree } from "@/lib/project-file-tree-refresh"
 import {
   appendWikilink,
+  canAutoFix,
+  lintTarget,
   ensureBrokenLinkStub,
   rewriteWikilinkTarget,
 } from "@/lib/lint-fixes"
@@ -191,20 +193,20 @@ export function LintView() {
   async function handleOpenPage(page: string) {
     if (!project) return
     const pp = normalizePath(project.path)
-    const candidates = [
-      `${pp}/wiki/${page}`,
-      `${pp}/wiki/${page}.md`,
-    ]
-    for (const path of candidates) {
+    const relative = normalizePath(page).replace(/^wiki\//i, "")
+    if (!relative || relative.split("/").includes("..")) return
+    const path = `${pp}/wiki/${relative}`
+    setFixError(null)
+    for (const candidate of /\.md$/i.test(path) ? [path] : [path, `${path}.md`]) {
       try {
-        const content = await readFile(path)
-        openFileInPreview(path, content)
+        const content = await readFile(candidate)
+        if (useWikiStore.getState().project === project) openFileInPreview(candidate, content)
         return
       } catch {
-        // try next
+        // Try the Markdown extension before surfacing the failure.
       }
     }
-    openFileInPreview(candidates[0], `Unable to load: ${page}`)
+    if (useWikiStore.getState().project === project) setFixError(t("preview.loadFailed") + " · " + page)
   }
 
   const addLintItemToReview = useCallback((item: LintItem) => {
@@ -239,13 +241,14 @@ export function LintView() {
         break
       }
       default: {
+        const target = lintTarget(item)
         useReviewStore.getState().addItem({
           type: "confirm",
           title: item.detail.slice(0, 80),
           description: item.detail,
-          affectedPages: item.affectedPages ?? [item.page],
+          affectedPages: item.affectedPages,
           options: [
-            { label: t("lint.openEdit"), action: `open:${item.page}` },
+            ...(target ? [{ label: t("lint.openEdit"), action: `open:${target}` }] : []),
             { label: t("lint.skip"), action: "Skip" },
           ],
         })
@@ -402,7 +405,7 @@ export function LintView() {
   }, [addLintItemToReview, removeLintItems, selectedLintItems])
 
   const handleBatchFix = useCallback(async () => {
-    if (!project || batchFixing || selectedLintItems.length === 0) return
+    if (!project || batchFixing || !selectedLintItems.every(canAutoFix) || !selectedLintItems.length) return
     setBatchFixing(true)
     setFixError(null)
     const pp = normalizePath(project.path)
@@ -564,11 +567,14 @@ export function LintView() {
           <span className="text-muted-foreground">
             {t("lint.selectedCount", { count: selectedLintItems.length })}
           </span>
+          {selectedLintItems.some(item => !canAutoFix(item)) && (
+            <span role="status" className="text-muted-foreground">{t("lint.manualReview")}</span>
+          )}
           <Button
             variant="outline"
             size="sm"
             className="h-7 text-xs"
-            disabled={selectedLintItems.length === 0 || isFixing}
+            disabled={selectedLintItems.length === 0 || isFixing || !selectedLintItems.every(canAutoFix)}
             onClick={handleBatchFix}
           >
             {batchFixing ? t("lint.fixing") : t("lint.fixSelected")}
@@ -697,6 +703,7 @@ function LintCard({
   typeConfig: Record<string, { icon: typeof AlertTriangle; label: string }>
   t: (key: string, opts?: Record<string, unknown>) => string
 }) {
+  const target = lintTarget(item)
   const config = typeConfig[item.type] ?? typeConfig.semantic
   const Icon = config.icon
 
@@ -758,7 +765,8 @@ function LintCard({
           variant="outline"
           size="sm"
           className="h-6 text-xs gap-1"
-          onClick={() => onOpenPage(item.page)}
+          disabled={!target}
+          onClick={() => target && onOpenPage(target)}
         >
           {t("lint.open")}
         </Button>
@@ -769,8 +777,8 @@ function LintCard({
           disabled={fixing}
           onClick={() => onFix(item)}
         >
-          <Wrench className="h-3 w-3" />
-          {fixing ? t("lint.fixing") : t("lint.fix")}
+          {canAutoFix(item) && <Wrench className="h-3 w-3" />}
+          {fixing ? t("lint.fixing") : canAutoFix(item) ? t("lint.fix") : t("lint.sendToReview")}
         </Button>
         {onDelete && (
           <Button

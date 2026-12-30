@@ -502,6 +502,8 @@
     "selectItem": "Seleziona {{page}}",
     "selectedCount": "{{count}} selezionati",
     "fixSelected": "Correggi i selezionati",
+    "sendToReview": "Invia in Revisione",
+    "manualReview": "Alcuni problemi richiedono una revisione manuale. Deselezionali o invia la selezione in Revisione.",
     "sendSelectedToReview": "Invia i selezionati in Revisione",
     "ignoreSelected": "Ignora i selezionati",
     "openEdit": "Apri e modifica",

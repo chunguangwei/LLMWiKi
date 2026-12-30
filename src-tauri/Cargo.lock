@@ -5042,6 +5042,7 @@ dependencies = [
  "keyring",
  "lancedb",
  "libc",
+ "libloading 0.7.4",
  "md-5",
  "mobi",
  "notify",

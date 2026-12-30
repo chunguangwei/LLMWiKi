@@ -552,6 +552,8 @@
     "selectItem": "选择 {{page}}",
     "selectedCount": "已选择 {{count}} 项",
     "fixSelected": "修复选中项",
+    "sendToReview": "转入待审阅",
+    "manualReview": "选中项包含需人工审阅的问题。请先取消勾选这些项，或转入待审阅。",
     "sendSelectedToReview": "转入待审阅",
     "ignoreSelected": "忽略选中项",
     "openEdit": "打开编辑",

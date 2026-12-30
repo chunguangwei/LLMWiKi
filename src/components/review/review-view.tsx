@@ -20,7 +20,7 @@ import { normalizePath } from "@/lib/path-utils"
 import { refreshProjectFileTree } from "@/lib/project-file-tree-refresh"
 import { hasConfiguredDeepResearchSources } from "@/lib/web-search"
 import { makeQueryFileName } from "@/lib/wiki-filename"
-import { availableReviewPageFileName, createReviewPageDrafts } from "@/lib/review-create-page"
+import { availableReviewPageFileName, createReviewPageDrafts, reviewTargetAction } from "@/lib/review-create-page"
 import { cleanAssistantContentForWikiSave, titleFromCleanAssistantContent } from "@/lib/chat-save-to-wiki"
 import { useTranslation } from "react-i18next"
 import { useAppDialog } from "@/stores/app-dialog-store"
@@ -172,7 +172,12 @@ export function ReviewView() {
         : item?.affectedPages?.[0] ?? item?.sourcePath ?? ""
       if (!page) return
       const normalizedPage = normalizePath(page)
-      const candidates = normalizedPage.startsWith(pp)
+      setReviewError(id, null)
+      if (normalizedPage.split("/").includes("..")) {
+        setReviewError(id, t("preview.loadFailed"))
+        return
+      }
+      const candidates = normalizedPage.startsWith(pp + "/")
         ? [normalizedPage]
         : normalizedPage.startsWith("wiki/") || normalizedPage.startsWith("raw/")
           ? [`${pp}/${normalizedPage}`, `${pp}/${normalizedPage}.md`]
@@ -180,12 +185,13 @@ export function ReviewView() {
       for (const path of candidates) {
         try {
           const content = await readFile(path)
-          useWikiStore.getState().openFileInPreview(path, content)
+          if (useWikiStore.getState().project === project) useWikiStore.getState().openFileInPreview(path, content)
           return
         } catch {
           // try next
         }
       }
+      if (useWikiStore.getState().project === project) setReviewError(id, t("preview.loadFailed") + " · " + page)
     } else if (action.startsWith("delete:") && project) {
       // Delete a file
       const filePath = action.slice(7)
@@ -578,7 +584,9 @@ function ReviewCard({
 
       {item.affectedPages && item.affectedPages.length > 0 && (
         <div className="mb-3 text-xs text-muted-foreground">
-          {t("review.affectedPages")}: {item.affectedPages.join(", ")}
+          {t("review.affectedPages")}: {Array.from(new Set(item.affectedPages)).map(page => (
+            <button key={page} type="button" className="mr-2 text-primary underline" onClick={() => onResolve(item.id, `open:${page}`)}>{page}</button>
+          ))}
         </div>
       )}
 
@@ -606,18 +614,21 @@ function ReviewCard({
               🔍 {t("research.title")}
             </Button>
           )}
-          {item.options.map((opt) => (
-            <Button
-              key={opt.action}
-              variant="outline"
-              size="sm"
-              className="h-7 text-xs"
-              disabled={researchRunning || working}
-              onClick={() => onResolve(item.id, opt.action)}
-            >
-              {opt.label}
-            </Button>
-          ))}
+          {item.options.map((opt) => {
+            const action = reviewTargetAction(item, opt.action)
+            return (
+              <Button
+                key={opt.action}
+                variant="outline"
+                size="sm"
+                className="h-7 text-xs"
+                disabled={researchRunning || working}
+                onClick={() => onResolve(item.id, action)}
+              >
+                {action === opt.action ? opt.label : t("lint.openEdit")}
+              </Button>
+            )
+          })}
           </div>
         </div>
       ) : (

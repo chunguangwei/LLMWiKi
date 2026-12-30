@@ -10,6 +10,8 @@ vi.mock("@/commands/fs", () => fsMocks)
 
 import {
   appendWikilink,
+  canAutoFix,
+  lintTarget,
   ensureBrokenLinkStub,
   rewriteWikilinkTarget,
   stubRelativePathFromBrokenTarget,
@@ -113,4 +115,13 @@ describe("ensureBrokenLinkStub", () => {
   it("keeps explicit wiki subdirectories when building stub paths", () => {
     expect(stubRelativePathFromBrokenTarget("concepts/Foo Bar")).toBe("concepts/foo-bar.md")
   })
+})
+
+it("uses affected files for semantic findings and reserves auto-fix for actionable links", () => {
+  const item = { type: "semantic" as const, page: "Merge both arguments", affectedPages: ["comparisons/a.md"] }
+  expect(lintTarget(item)).toBe("comparisons/a.md")
+  expect(lintTarget({ ...item, affectedPages: [] })).toBeUndefined()
+  expect(canAutoFix(item)).toBe(false)
+  expect(canAutoFix({ type: "broken-link", brokenTarget: "abc" })).toBe(true)
+  expect(canAutoFix({ type: "orphan" })).toBe(false)
 })

@@ -256,3 +256,12 @@ git merge upstream/main
 
 - [nashsu/llm_wiki](https://github.com/nashsu/llm_wiki) — 实现了完整的 Tauri 桌面应用骨架
 - [Andrej Karpathy](https://github.com/karpathy) — 提出 LLM Wiki 范式
+
+## v0.9.6 后的上游问题复核
+
+- [#854](https://github.com/nashsu/llm_wiki/issues/854) 在 Tauri HTTP 插件 2.5.9 的响应头转换处复现。Vite 仅对插件响应值恢复 UTF-8 字节，避免重复发起 POST。升级 Tauri 和 HTTP 插件时，检查上游 ByteString 处理并用 `src/lib/http-gateway.test.ts` 验证后移除兼容层。
+- [#849](https://github.com/nashsu/llm_wiki/issues/849) MinerU 云端 API 通过插件的空 Origin 约定关闭自动注入。保留本地服务和独立上传地址原有请求策略。
+- [#829](https://github.com/nashsu/llm_wiki/issues/829) 固定向量候选窗口和图谱种子数，按排名逐步插入邻接结果。同一索引、查询、向量和外部评分下，增大 topK 保留已有结果的顺序与分数。小 topK 查询会检索更多向量候选。
+- [#847](https://github.com/nashsu/llm_wiki/issues/847) Linux 先检查托盘动态库。托盘不可用时，关闭确认中的后台运行选项改为最小化。
+- [#848](https://github.com/nashsu/llm_wiki/issues/848) 区分结构修复和人工审阅。语义问题使用 PAGES 指定的文件，审阅中的通用建页或合并操作在已有目标时打开原文。缺失页仍可建页。内容冲突需人工编辑，未引入自动合并。
+- [#870](https://github.com/nashsu/llm_wiki/issues/870) 本分支的四种语言 README 与 package.json 已统一要求 Node.js 22.13 或更新版本。

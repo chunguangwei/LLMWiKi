@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import type { ReviewItem } from "@/stores/review-store"
-import { availableReviewPageFileName, createReviewPageDrafts } from "./review-create-page"
+import { availableReviewPageFileName, createReviewPageDrafts, reviewTargetAction } from "./review-create-page"
 
 function review(overrides: Partial<ReviewItem>): ReviewItem {
   return {
@@ -80,4 +80,13 @@ describe("availableReviewPageFileName", () => {
     )
     expect(result.fileName).toBe("clash-detection-2026-09-16-123456-3.md")
   })
+})
+
+it("routes ambiguous edits to the original file without creating a suggestion page", () => {
+  const item = review({ type: "suggestion", affectedPages: ["comparisons/a.md"] })
+  for (const action of ["Create Page", "Merge", "更新页面"]) {
+    expect(reviewTargetAction(item, action)).toBe("open:comparisons/a.md")
+  }
+  expect(reviewTargetAction(item, "Skip")).toBe("Skip")
+  expect(reviewTargetAction({ ...item, type: "missing-page" }, "Create Page")).toBe("Create Page")
 })
