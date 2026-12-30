@@ -22,6 +22,15 @@
 
 上游问题见 [#833](https://github.com/nashsu/llm_wiki/issues/833) 和 [#866](https://github.com/nashsu/llm_wiki/issues/866)。
 
+## 发布验证
+
+2026-12-30 12:44（北京时间）已正式发布。版本标签对应提交 `12430d4273740d57702cf9c66dd513c9ef27eb6d`。
+
+- [三平台 CI](https://github.com/chunguangwei/LLMWiKi/actions/runs/52670770332) 全部通过。前端 212 个文件、2,857 项 mock 测试通过，MCP 25 项通过，类型检查与生产构建通过。前端与 MCP 的 npm 审计均为零告警。
+- 本地 Cargo 索引超时且离线缓存不完整。GitHub 上 Rust 串行测试在 macOS 和 Linux 各通过 493 项，Windows 通过 475 项，每个平台均有 2 项原有忽略测试。
+- [发布工作流](https://github.com/chunguangwei/LLMWiKi/actions/runs/52673606830) 已完成 macOS Apple Silicon、Windows x64、Linux x64 和 ARM64 打包、浏览器扩展上传与正式发布。21 个附件均非空。
+- 公开更新地址返回 0.9.5，13 个更新条目均指向正式附件，清单签名与对应的 9 个签名文件一致。签名文件及扩展的 SHA-256 与 GitHub 记录一致，扩展 ZIP 完整，版本为 0.9.5。未对全部安装包做独立密码学验签。
+
 ## 验证范围
 
 浏览器交互验证使用模拟桌面接口，覆盖明暗主题、窄窗口、键盘取消与搜索返回。未调用真实外部 LLM 或 JEV 服务，未对各平台逐一执行安装升级。
