@@ -22,7 +22,7 @@ import { getProjectPathById } from "@/lib/project-identity"
 import { hasUsableLlm } from "@/lib/has-usable-llm"
 import { getTaskLlmConfig } from "@/lib/llm-task-routing"
 import { executeMerge } from "@/lib/dedup-runner"
-import type { DuplicateGroup } from "@/lib/dedup"
+import { MergeConflictError, type DuplicateGroup } from "@/lib/dedup"
 
 // ── Types ─────────────────────────────────────────────────────────────────
 
@@ -332,74 +332,49 @@ async function processNext(projectId: string): Promise<void> {
   )
   if (!next) return
 
-  const registryPath = await getProjectPathById(projectId)
-  const pp = registryPath ? normalizePath(registryPath) : ""
-  if (currentProjectId !== projectId) return
-
-  if (!pp) {
-    next.status = "failed"
-    next.error = "Project not found in registry (was it deleted?)"
-    await saveQueue(currentProjectPath)
-    processNext(projectId)
-    return
-  }
-
+  // Claim the worker before the first await. Project switches and cancelTask
+  // revoke this controller, so stale completions cannot release a new worker.
+  const controller = new AbortController()
+  currentAbortController = controller
   processing = true
   next.status = "processing"
-  await saveQueue(pp)
-  if (currentProjectId !== projectId) return
-
-  const llmConfig = getTaskLlmConfig("ingest")
-
-  if (!hasUsableLlm(llmConfig)) {
-    next.status = "failed"
-    next.error = "LLM not configured — set API key in Settings"
-    processing = false
-    await saveQueue(pp)
-    return
-  }
-
-  console.log(
-    `[Dedup Queue] Processing: merge ${next.group.slugs.join(",")} → ${next.canonicalSlug}`,
-  )
-
-  currentAbortController = new AbortController()
+  const ownsWorker = () => currentAbortController === controller && currentProjectId === projectId
 
   try {
-    await executeMerge(pp, next.group, next.canonicalSlug, llmConfig, {
-      signal: currentAbortController.signal,
-    })
-    if (currentProjectId !== projectId) return
-
-    currentAbortController = null
-    restoredPausedTaskIds.delete(next.id)
-    queue = queue.filter((t) => t.id !== next.id)
+    const registryPath = await getProjectPathById(projectId)
+    if (!ownsWorker()) return
+    if (!registryPath) throw new MergeConflictError("Project not found in registry (was it deleted?)")
+    const pp = normalizePath(registryPath)
     await saveQueue(pp)
-    // Tell the rest of the app the wiki tree changed.
-    useWikiStore.getState().bumpDataVersion()
+    if (!ownsWorker()) return
 
-    console.log(`[Dedup Queue] Done: ${next.group.slugs.join(",")}`)
-  } catch (err) {
-    if (currentProjectId !== projectId) return
-    currentAbortController = null
-    const message = err instanceof Error ? err.message : String(err)
-    next.retryCount++
-    next.error = message
-
-    if (next.retryCount >= MAX_RETRIES) {
+    const llmConfig = getTaskLlmConfig("ingest")
+    if (!hasUsableLlm(llmConfig)) {
       next.status = "failed"
-      console.log(
-        `[Dedup Queue] Failed (${next.retryCount}x): ${next.group.slugs.join(",")} — ${message}`,
-      )
-    } else {
-      next.status = "pending"
-      console.log(
-        `[Dedup Queue] Error (retry ${next.retryCount}/${MAX_RETRIES}): ${next.group.slugs.join(",")} — ${message}`,
-      )
+      next.error = "LLM not configured — set API key in Settings"
+      await saveQueue(pp)
+      return
     }
-    await saveQueue(pp)
-  }
 
-  processing = false
-  processNext(projectId)
+    await executeMerge(pp, next.group, next.canonicalSlug, llmConfig, {
+      signal: controller.signal,
+    })
+    if (!ownsWorker()) return
+    restoredPausedTaskIds.delete(next.id)
+    queue = queue.filter(t => t.id !== next.id)
+    useWikiStore.getState().bumpDataVersion()
+    await saveQueue(pp)
+  } catch (err) {
+    if (!ownsWorker()) return
+    next.retryCount++
+    next.error = err instanceof Error ? err.message : String(err)
+    next.status = err instanceof MergeConflictError || next.retryCount >= MAX_RETRIES ? "failed" : "pending"
+    await saveQueue(currentProjectPath)
+  } finally {
+    if (ownsWorker()) {
+      currentAbortController = null
+      processing = false
+    }
+  }
+  if (!controller.signal.aborted) processNext(projectId)
 }

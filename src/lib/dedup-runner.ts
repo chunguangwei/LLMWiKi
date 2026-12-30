@@ -4,7 +4,7 @@
  * functions; everything below is about read/write/spawn-llm so
  * the algorithm core stays testable without mocks of all that.
  */
-import { listDirectory, readFile, writeFile, deleteFile } from "@/commands/fs"
+import { listDirectory, readFile, writeFile, writeFileAtomic, deleteFile } from "@/commands/fs"
 import { streamChat } from "@/lib/llm-client"
 import {
   candidatePairs,
@@ -14,7 +14,7 @@ import {
   type Page as DedupEmbeddingPage,
 } from "@/lib/dedup_embedding"
 import { loadEmbeddingConfig } from "@/lib/project-store"
-import { normalizePath } from "@/lib/path-utils"
+import { getRelativePath, normalizePath } from "@/lib/path-utils"
 import type { EmbeddingConfig, LlmConfig } from "@/stores/wiki-store"
 import type { FileNode } from "@/types/wiki"
 
@@ -50,10 +50,10 @@ const DEDUP_EMPTY_PREFILTER_FULL_SCAN_LIMIT = 250
  */
 const DEDUP_MERGE_MAX_TOKENS = 16_384
 import {
+  MergeConflictError,
   detectDuplicateGroups,
   extractEntitySummary,
   mergeDuplicateGroup,
-  rewriteIndexMd,
   type DedupLlmCall,
   type DuplicateGroup,
   type EntitySummary,
@@ -91,7 +91,10 @@ export function buildDedupLlmCall(
           onToken: (t) => {
             result += t
           },
-          onDone: () => resolve(),
+          onDone: completion => {
+            if (completion?.truncated) streamError = new MergeConflictError("Duplicate processing stopped: model output truncated")
+            resolve()
+          },
           onError: (err) => {
             streamError = err
             resolve()
@@ -107,31 +110,23 @@ export function buildDedupLlmCall(
         resolve()
       })
     })
+    if (signal?.aborted) throw new Error("Duplicate processing cancelled")
     if (streamError) throw streamError
     return result
   }
 }
 
 /** Walk a FileNode tree, yielding every .md file under a given prefix. */
-function* walkMd(nodes: FileNode[], prefix: string): Generator<FileNode> {
+function* walkMd(nodes: FileNode[], root: string, prefix: string): Generator<FileNode> {
   for (const node of nodes) {
     if (node.is_dir) {
-      if (node.children) yield* walkMd(node.children, prefix)
+      if (node.children) yield* walkMd(node.children, root, prefix)
       continue
     }
-    if (node.name.endsWith(".md") && node.path.includes(`${prefix}/`)) {
+    if (node.name.endsWith(".md") && getRelativePath(node.path, root).startsWith(`${prefix}/`)) {
       yield node
     }
   }
-}
-
-/** Convert an absolute filesystem path to a wiki-relative one
- *  (`<project>/wiki/entities/foo.md` → `wiki/entities/foo.md`). */
-function toWikiRelative(projectPath: string, absPath: string): string {
-  const pp = normalizePath(projectPath)
-  const norm = normalizePath(absPath)
-  if (norm.startsWith(`${pp}/`)) return norm.slice(pp.length + 1)
-  return norm
 }
 
 /**
@@ -141,15 +136,17 @@ function toWikiRelative(projectPath: string, absPath: string): string {
  */
 export async function loadAllEntitySummaries(
   projectPath: string,
+  signal?: AbortSignal,
 ): Promise<EntitySummary[]> {
   const pp = normalizePath(projectPath)
   const tree = await listDirectory(pp)
   const out: EntitySummary[] = []
   for (const prefix of ["wiki/entities", "wiki/concepts"]) {
-    for (const node of walkMd(tree, prefix)) {
+    for (const node of walkMd(tree, pp, prefix)) {
+      if (signal?.aborted) throw new Error("Duplicate scan cancelled")
       try {
         const content = await readFile(node.path)
-        const rel = toWikiRelative(pp, node.path)
+        const rel = getRelativePath(node.path, pp)
         const summary = extractEntitySummary(rel, content)
         if (summary) out.push(summary)
       } catch {
@@ -168,13 +165,10 @@ export async function loadAllWikiPages(
   const pp = normalizePath(projectPath)
   const tree = await listDirectory(pp)
   const out: { path: string; content: string }[] = []
-  for (const node of walkMd(tree, "wiki")) {
-    try {
-      const content = await readFile(node.path)
-      out.push({ path: toWikiRelative(pp, node.path), content })
-    } catch {
-      // ignore
-    }
+  for (const node of walkMd(tree, pp, "wiki")) {
+    // A merge cannot safely ignore an unreadable page or its references.
+    const content = await readFile(node.path)
+    out.push({ path: getRelativePath(node.path, pp), content })
   }
   return out
 }
@@ -189,47 +183,48 @@ export async function runDuplicateDetection(
   llmConfig: LlmConfig,
   options: { signal?: AbortSignal } = {},
 ): Promise<DuplicateGroup[]> {
-  const summaries = await loadAllEntitySummaries(projectPath)
+  const summaries = await loadAllEntitySummaries(projectPath, options.signal)
   if (summaries.length < 2) return []
   const notDup = await loadNotDuplicates(projectPath)
   const llm = buildDedupLlmCall(llmConfig, DEDUP_DETECTION_MAX_TOKENS)
   const embeddingConfig = await loadEmbeddingConfig()
+  const detectorOptions = { signal: options.signal, notDuplicates: notDup, maxContextSize: llmConfig.maxContextSize }
+  const batchSize = Math.min(DEDUP_DETECTOR_BATCH_SUMMARIES,
+    Math.max(2, Math.floor((llmConfig.maxContextSize || 128000) / 256)))
 
   const embeddingEndpoint =
     typeof embeddingConfig?.endpoint === "string" ? embeddingConfig.endpoint.trim() : ""
   if (embeddingConfig?.enabled && embeddingEndpoint) {
+    let batches: EntitySummary[][] | undefined
     try {
-      return await detectDuplicateGroupsWithEmbeddingPrefilter(
-        summaries,
-        embeddingConfig,
-        llm,
-        {
-          signal: options.signal,
-          notDuplicates: notDup,
-        },
-      )
+      batches = await embeddingBatches(summaries, embeddingConfig, options.signal, notDup, batchSize)
     } catch (err) {
       if (isAbortError(err) || options.signal?.aborted) throw err
-      if (summaries.length > DEDUP_EMPTY_PREFILTER_FULL_SCAN_LIMIT && isEmbeddingCoverageError(err)) {
-        console.warn("[dedup] embedding prefilter coverage too low; skipping full fallback for large wiki:", err)
-        return []
+      // Avoid an unexpected full scan when a large prefilter fails.
+      if (summaries.length > DEDUP_EMPTY_PREFILTER_FULL_SCAN_LIMIT) throw err
+      console.warn("[dedup] embedding prefilter failed; falling back to bounded scan:", err)
+    }
+    // Detector errors must never trigger a second, potentially much larger scan.
+    if (batches) {
+      const groups: DuplicateGroup[] = []
+      for (const batch of batches) {
+        if (options.signal?.aborted) throw new Error("Duplicate scan cancelled")
+        groups.push(...await detectDuplicateGroups(batch, llm, detectorOptions))
       }
-      console.warn("[dedup] embedding prefilter failed; falling back to full LLM scan:", err)
+      return uniqueDuplicateGroups(groups)
     }
   }
 
-  return detectDuplicateGroupsInBoundedBatches(summaries, llm, {
-    signal: options.signal,
-    notDuplicates: notDup,
-  })
+  return detectDuplicateGroupsInBoundedBatches(summaries, llm, detectorOptions, batchSize)
 }
 
 async function detectDuplicateGroupsInBoundedBatches(
   summaries: EntitySummary[],
   llm: DedupLlmCall,
-  options: { signal?: AbortSignal; notDuplicates?: string[][] },
+  options: { signal?: AbortSignal; notDuplicates?: string[][]; maxContextSize?: number },
+  batchSize: number,
 ): Promise<DuplicateGroup[]> {
-  if (summaries.length <= DEDUP_DETECTOR_BATCH_SUMMARIES) {
+  if (summaries.length <= batchSize) {
     return detectDuplicateGroups(summaries, llm, options)
   }
 
@@ -238,58 +233,50 @@ async function detectDuplicateGroupsInBoundedBatches(
   const ordered = [...summaries].sort((left, right) =>
     `${left.title}\u0000${left.slug}`.localeCompare(`${right.title}\u0000${right.slug}`),
   )
-  const stride = DEDUP_DETECTOR_BATCH_SUMMARIES - DEDUP_FALLBACK_BATCH_OVERLAP
+  const stride = batchSize - Math.min(DEDUP_FALLBACK_BATCH_OVERLAP, Math.floor(batchSize / 2))
   const groups: DuplicateGroup[] = []
   for (let start = 0; start < ordered.length; start += stride) {
     if (options.signal?.aborted) throw new Error("Duplicate scan cancelled")
-    const batch = ordered.slice(start, start + DEDUP_DETECTOR_BATCH_SUMMARIES)
+    const batch = ordered.slice(start, start + batchSize)
     if (batch.length < 2) break
     groups.push(...await detectDuplicateGroups(batch, llm, options))
+    if (start + batch.length === ordered.length) break
   }
   return uniqueDuplicateGroups(groups)
 }
 
-async function detectDuplicateGroupsWithEmbeddingPrefilter(
+async function embeddingBatches(
   summaries: EntitySummary[],
   embeddingConfig: EmbeddingConfig,
-  llm: DedupLlmCall,
-  options: { signal?: AbortSignal; notDuplicates?: string[][] },
-): Promise<DuplicateGroup[]> {
+  signal: AbortSignal | undefined,
+  notDuplicates: string[][],
+  batchSize: number,
+): Promise<EntitySummary[][] | undefined> {
   const pages = summaries.map(summaryToEmbeddingPage)
-  const pairs = await candidatePairs(pages, embeddingConfig, {
-    topK: DEDUP_PREFILTER_TOP_K,
-    threshold: DEDUP_PREFILTER_THRESHOLD,
-    maxPages: DEDUP_PREFILTER_MAX_PAGES,
-    signal: options.signal,
-  })
-  if (pairs.length === 0) {
-    // Preserve recall for small/medium wikis: a weak or non-multilingual
-    // embedder can miss exactly the cross-language aliases the LLM detector
-    // is meant to find. For large wikis, the old full scan is what caused
-    // #359 hangs, so no candidates means no detector call.
-    return summaries.length <= DEDUP_EMPTY_PREFILTER_FULL_SCAN_LIMIT
-      ? detectDuplicateGroupsInBoundedBatches(summaries, llm, options)
-      : []
+  // Keep the quadratic similarity pass local to a window. Sort only when
+  // windowing, and overlap nearby titles so boundary aliases stay together.
+  if (pages.length > DEDUP_PREFILTER_MAX_PAGES) {
+    pages.sort((a, b) => a.title.localeCompare(b.title))
   }
-
-  const summaryByPath = new Map(summaries.map((s) => [s.path, s]))
-  const filteredPairs = filterWhitelistedPairs(pairs, summaryByPath, options.notDuplicates ?? [])
-  if (filteredPairs.length === 0) return []
-
-  const pageIds = summaries.map((s) => s.path)
-  const clusters = clusterByPairs(pageIds, filteredPairs)
-  if (clusters.length === 0) return []
-
-  const batches = batchCandidateClusters(clusters, summaryByPath)
-  const out: DuplicateGroup[] = []
-
-  for (const batch of batches) {
-    if (options.signal?.aborted) throw new Error("Duplicate scan cancelled")
-    const detected = await detectDuplicateGroups(batch, llm, options)
-    out.push(...detected)
+  const pairs: CandidatePair[] = []
+  const stride = DEDUP_PREFILTER_MAX_PAGES - DEDUP_FALLBACK_BATCH_OVERLAP
+  for (let start = 0; start < pages.length; start += stride) {
+    if (signal?.aborted) throw new Error("Duplicate scan cancelled")
+    const window = pages.slice(start, start + DEDUP_PREFILTER_MAX_PAGES)
+    const candidates = await candidatePairs(window, embeddingConfig, {
+      topK: DEDUP_PREFILTER_TOP_K, threshold: DEDUP_PREFILTER_THRESHOLD,
+      maxPages: DEDUP_PREFILTER_MAX_PAGES, signal,
+    })
+    for (const pair of candidates) pairs.push(pair)
+    if (start + window.length === pages.length) break
   }
+  if (!pairs.length) return summaries.length <= DEDUP_EMPTY_PREFILTER_FULL_SCAN_LIMIT ? undefined : []
 
-  return uniqueDuplicateGroups(out)
+  const summaryByPath = new Map(summaries.map(s => [s.path, s]))
+  const filtered = filterWhitelistedPairs(pairs, summaryByPath, notDuplicates)
+  if (!filtered.length) return []
+  const clusters = clusterByPairs(summaries.map(s => s.path), filtered)
+  return batchCandidateClusters(clusters, summaryByPath, filtered, batchSize)
 }
 
 function summaryToEmbeddingPage(summary: EntitySummary): DedupEmbeddingPage {
@@ -304,11 +291,18 @@ function summaryToEmbeddingPage(summary: EntitySummary): DedupEmbeddingPage {
 function batchCandidateClusters(
   clusters: string[][],
   summaryByPath: Map<string, EntitySummary>,
+  pairs: CandidatePair[],
+  batchSize: number,
 ): EntitySummary[][] {
   const batches: EntitySummary[][] = []
   let current: EntitySummary[] = []
 
+  const oversized = new Set<string>()
   for (const cluster of clusters) {
+    if (cluster.length > batchSize) {
+      for (const id of cluster) oversized.add(id)
+      continue
+    }
     const summaries = cluster
       .map((pageId) => summaryByPath.get(pageId))
       .filter((summary): summary is EntitySummary => !!summary)
@@ -316,7 +310,7 @@ function batchCandidateClusters(
 
     if (
       current.length > 0
-      && current.length + summaries.length > DEDUP_DETECTOR_BATCH_SUMMARIES
+      && current.length + summaries.length > batchSize
     ) {
       batches.push(current)
       current = []
@@ -324,13 +318,29 @@ function batchCandidateClusters(
 
     current.push(...summaries)
 
-    if (current.length >= DEDUP_DETECTOR_BATCH_SUMMARIES) {
+    if (current.length >= batchSize) {
       batches.push(current)
       current = []
     }
   }
 
   if (current.length > 0) batches.push(current)
+  // Splitting the node list would lose edges crossing a batch boundary.
+  // Instead pack both ends of each candidate pair into the same request.
+  const batch = new Set<EntitySummary>()
+  for (const [a, b] of pairs) {
+    if (!oversized.has(a)) continue
+    const left = summaryByPath.get(a)
+    const right = summaryByPath.get(b)
+    if (!left || !right || left === right) continue
+    const extra = Number(!batch.has(left)) + Number(!batch.has(right))
+    if (batch.size + extra > batchSize) {
+      batches.push([...batch])
+      batch.clear()
+    }
+    batch.add(left).add(right)
+  }
+  if (batch.size) batches.push([...batch])
   return batches
 }
 
@@ -370,11 +380,6 @@ function isAbortError(err: unknown): boolean {
     || (err instanceof Error && err.name === "AbortError")
 }
 
-function isEmbeddingCoverageError(err: unknown): boolean {
-  return err instanceof Error
-    && /could not embed enough pages|embedded only \d+\/\d+ pages/i.test(err.message)
-}
-
 /**
  * Stage 3 + persistence: execute one user-confirmed merge.
  *
@@ -387,9 +392,6 @@ function isEmbeddingCoverageError(err: unknown): boolean {
  *   4. Write canonical content
  *   5. Apply cross-reference rewrites
  *   6. Delete merged-away files
- *   7. Apply index.md rewrite (separate pass — index isn't in
- *      otherWikiPages because removing references is a different
- *      operation than slug-rewriting them)
  */
 export async function executeMerge(
   projectPath: string,
@@ -406,13 +408,17 @@ export async function executeMerge(
   for (const p of allPages) {
     const base = p.path.split("/").pop() ?? ""
     if (base.endsWith(".md")) {
-      pathBySlug.set(base.slice(0, -3), p.path)
+      const slug = base.slice(0, -3)
+      if (pathBySlug.has(slug) && group.slugs.includes(slug)) {
+        throw new MergeConflictError(`Ambiguous page name "${slug}" — rename one of the matching pages before merging`)
+      }
+      pathBySlug.set(slug, p.path)
     }
   }
   const groupPages: { slug: string; path: string; content: string }[] = []
   for (const slug of group.slugs) {
     const relPath = pathBySlug.get(slug)
-    if (!relPath) {
+    if (!relPath || !/^wiki\/(entities|concepts)\//.test(relPath)) {
       throw new Error(
         `Slug "${slug}" not found on disk — was the page deleted between detection and merge?`,
       )
@@ -441,45 +447,39 @@ export async function executeMerge(
     { signal: options.signal },
   )
 
+  const originals = new Map(result.backup.map(b => [b.path, b.content]))
+  async function checkOriginal(path: string) {
+    if (options.signal?.aborted) throw new MergeConflictError("Duplicate merge cancelled")
+    if (await readFile(`${pp}/${path}`) !== originals.get(path)) {
+      throw new MergeConflictError(`Page changed during merge: ${path}`)
+    }
+  }
+  for (const path of originals.keys()) await checkOriginal(path)
+
   // 2. Snapshot backup before any writes. If a write fails partway
   //    through, the user has the pre-merge state intact in
   //    .llm-wiki/page-history/.
   const stamp = new Date().toISOString().replace(/[:.]/g, "-")
   const backupDir = `${pp}/.llm-wiki/page-history/dedup-${stamp}`
   for (const b of result.backup) {
-    const sanitized = b.path.replace(/[/\\]/g, "_")
-    await writeFile(`${backupDir}/${sanitized}`, b.content)
+    await writeFile(`${backupDir}/${b.path}`, b.content)
   }
 
-  // 3. Write canonical
-  await writeFile(`${pp}/${result.canonicalPath}`, result.canonicalContent)
-
-  // 4. Apply rewrites
-  for (const r of result.rewrites) {
-    await writeFile(`${pp}/${r.path}`, r.newContent)
-  }
-
-  // 5. Delete merged-away pages
-  for (const dead of result.pagesToDelete) {
-    try {
+  // Recheck immediately before each mutation. A partial commit requires
+  // manual review, never another automatic LLM merge on the changed files.
+  try {
+    await checkOriginal(result.canonicalPath)
+    await writeFileAtomic(`${pp}/${result.canonicalPath}`, result.canonicalContent)
+    for (const r of result.rewrites) {
+      await checkOriginal(r.path)
+      await writeFileAtomic(`${pp}/${r.path}`, r.newContent)
+    }
+    for (const dead of result.pagesToDelete) {
+      await checkOriginal(dead)
       await deleteFile(`${pp}/${dead}`)
-    } catch (err) {
-      // Surface as a warning — backup is still safe.
-      console.warn(`[dedup] failed to delete ${dead}: ${err}`)
     }
-  }
-
-  // 6. Rewrite index.md to drop merged-away entries.
-  const indexPath = `${pp}/wiki/index.md`
-  const indexEntry = allPages.find((p) => p.path === "wiki/index.md")
-  if (indexEntry) {
-    const removed = new Set(
-      group.slugs.filter((s) => s !== canonicalSlug),
-    )
-    const rewritten = rewriteIndexMd(indexEntry.content, removed)
-    if (rewritten !== indexEntry.content) {
-      await writeFile(indexPath, rewritten)
-    }
+  } catch (error) {
+    throw new MergeConflictError(`Merge stopped. Check backup ${backupDir}. ${String(error)}`)
   }
 
   return result

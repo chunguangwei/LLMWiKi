@@ -40,7 +40,7 @@ import {
 import { executeMerge } from "./dedup-runner"
 import { readFile, writeFile } from "@/commands/fs"
 import { useWikiStore } from "@/stores/wiki-store"
-import type { DuplicateGroup } from "./dedup"
+import { MergeConflictError, type DuplicateGroup } from "./dedup"
 
 const mockExecuteMerge = vi.mocked(executeMerge)
 const mockReadFile = vi.mocked(readFile)
@@ -113,6 +113,31 @@ describe("dedup-queue — basic enqueue + processing", () => {
     expect(getQueue()).toHaveLength(1)
   })
 
+  it("reserves a single worker for concurrent enqueues", async () => {
+    mockExecuteMerge.mockImplementation(() => new Promise(() => {}))
+    await Promise.all([
+      enqueueMerge(TEST_ID, makeGroup(["a", "b"]), "a"),
+      enqueueMerge(TEST_ID, makeGroup(["c", "d"]), "c"),
+    ])
+    await flushMicrotasks(10)
+    expect(mockExecuteMerge).toHaveBeenCalledTimes(1)
+  })
+
+  it("a late rejection after cancellation cannot release the next worker", async () => {
+    const first = createDeferred<never>()
+    mockExecuteMerge.mockImplementationOnce(() => first.promise).mockImplementation(() => new Promise(() => {}))
+    const id = await enqueueMerge(TEST_ID, makeGroup(["a", "b"]), "a")
+    await flushMicrotasks(10)
+    await enqueueMerge(TEST_ID, makeGroup(["c", "d"]), "c")
+    await enqueueMerge(TEST_ID, makeGroup(["e", "f"]), "e")
+    await cancelTask(id)
+    await flushMicrotasks(10)
+    first.reject(new Error("cancelled"))
+    await flushMicrotasks(10)
+    expect(mockExecuteMerge).toHaveBeenCalledTimes(2)
+    expect(getQueue().map(task => task.status)).toEqual(["processing", "pending"])
+  })
+
   it("processes serially: second task only starts after first completes", async () => {
     const d1 = createDeferred<void>()
     const d2 = createDeferred<void>()
@@ -147,6 +172,14 @@ describe("dedup-queue — basic enqueue + processing", () => {
 })
 
 describe("dedup-queue — retries", () => {
+  it("requires manual review after a merge conflict", async () => {
+    mockExecuteMerge.mockRejectedValue(new MergeConflictError("page changed"))
+    await enqueueMerge(TEST_ID, makeGroup(["a", "b"]), "a")
+    await flushMicrotasks(40)
+    expect(mockExecuteMerge).toHaveBeenCalledTimes(1)
+    expect(getQueue()[0].status).toBe("failed")
+  })
+
   it("retries on failure up to MAX_RETRIES (3) before marking failed", async () => {
     mockExecuteMerge.mockRejectedValue(new Error("LLM boom"))
 

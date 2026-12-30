@@ -1067,10 +1067,10 @@
         },
         "dedup": {
           "title": "Individua entità / concetti duplicati",
-          "description": "Chiede all'LLM di analizzare tutte le pagine di entità / concetti e di raggruppare quelle che probabilmente si riferiscono allo stesso argomento con nomi diversi (lingue diverse, plurale o singolare, sigla o forma estesa). Confermi ogni gruppo prima dell'unione. Le unioni vengono messe in coda ed eseguite una alla volta, così i riferimenti incrociati restano coerenti.",
+          "description": "Analizza entità e concetti in gruppi. Nei wiki grandi il filtro vettoriale usa intervalli di titoli e può perdere alias distanti. La scansione usa i modelli configurati. Conferma ogni gruppo prima di unirlo.",
           "scanButton": "Cerca duplicati",
           "scanning": "Analisi…",
-          "noneFound": "Nessun gruppo di duplicati trovato. Il wiki è pulito.",
+          "noneFound": "Questa scansione non ha trovato gruppi duplicati.",
           "candidates": "{{n}} candidati",
           "canonicalLabel": "Mantieni questo slug come canonico:",
           "mergeButton": "Unisci in {{slug}}",

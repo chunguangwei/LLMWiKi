@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useAppDialog } from "@/stores/app-dialog-store"
 import { invoke } from "@tauri-apps/api/core"
@@ -67,6 +67,7 @@ export function MaintenanceSection() {
   const llmConfig = useWikiStore((s) => s.llmConfig)
   const project = useWikiStore((s) => s.project)
 
+  const scanController = useRef<AbortController | null>(null)
   const [scanning, setScanning] = useState(false)
   const [scanError, setScanError] = useState<string | null>(null)
   const [groups, setGroups] = useState<GroupUiEntry[]>([])
@@ -248,14 +249,35 @@ export function MaintenanceSection() {
   const llmReady = hasUsableLlm(llmConfig)
   const projectReady = !!project
 
+  const cancelScan = useCallback(() => {
+    scanController.current?.abort()
+    scanController.current = null
+    setScanning(false)
+  }, [])
+
+  useEffect(() => {
+    setGroups([])
+    setScanCompleted(false)
+    setScanError(null)
+    setScanning(false)
+    return () => {
+      scanController.current?.abort()
+      scanController.current = null
+    }
+  }, [project?.id, project?.path])
+
   const handleScan = useCallback(async () => {
-    if (!project) return
+    if (!project || scanController.current) return
+    const controller = new AbortController()
+    scanController.current = controller
+    const { signal } = controller
     setScanning(true)
     setScanError(null)
     setGroups([])
     setScanCompleted(false)
     try {
-      const detected = await runDuplicateDetection(project.path, llmConfig)
+      const detected = await runDuplicateDetection(project.path, llmConfig, { signal })
+      if (signal.aborted || useWikiStore.getState().project?.path !== project.path) return
       setGroups(
         detected.map((g) => ({
           group: g,
@@ -265,9 +287,13 @@ export function MaintenanceSection() {
       )
       setScanCompleted(true)
     } catch (err) {
+      if (signal.aborted) return
       setScanError(err instanceof Error ? err.message : String(err))
     } finally {
-      setScanning(false)
+      if (scanController.current === controller) {
+        scanController.current = null
+        setScanning(false)
+      }
     }
   }, [project, llmConfig])
 
@@ -549,6 +575,12 @@ export function MaintenanceSection() {
             })
           )}
         </Button>
+
+        {scanning && (
+          <Button variant="outline" onClick={cancelScan}>
+            {t("settings.sections.maintenance.dedup.cancel")}
+          </Button>
+        )}
 
         {scanError && (
           <div className="flex items-start gap-1.5 rounded border border-rose-500/40 bg-rose-500/5 px-2 py-1.5 text-xs text-rose-700 dark:text-rose-400">

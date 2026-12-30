@@ -138,6 +138,11 @@ describe("detectDuplicateGroups", () => {
     expect(llm).not.toHaveBeenCalled()
   })
 
+  it("distinguishes malformed detector output from a valid empty scan", async () => {
+    await expect(detectDuplicateGroups([summary("x", "X"), summary("y", "Y")],
+      async () => "unavailable")).rejects.toThrow(/Invalid duplicate scan/)
+  })
+
   it("filters out groups whose slugs aren't in the input list", async () => {
     const llm = vi.fn().mockResolvedValue(
       JSON.stringify({
@@ -223,6 +228,13 @@ describe("detectDuplicateGroups", () => {
 // ──────────────────────────────────────────────────────────────────
 
 describe("rewriteCrossReferences", () => {
+  it("retains anchors and aliases and skips code and embeds", () => {
+    const input = "[[wiki/entities/b.md#Section|Text]] [[b#More]] `[[b]]` ![[b]]\n~~~\n[[b]]\n~~~"
+    const redirects = new Map([["entities/b", "concepts/a"], ["b", "a"]])
+    expect(rewriteCrossReferences(input, redirects)).toBe(
+      "[[wiki/concepts/a.md#Section|Text]] [[a#More]] `[[b]]` ![[b]]\n~~~\n[[b]]\n~~~")
+  })
+
   it("rewrites bare wikilinks", () => {
     const out = rewriteCrossReferences(
       "See [[old-slug]] for context.",

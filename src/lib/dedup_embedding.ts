@@ -143,21 +143,38 @@ export async function candidatePairs(
   const pairSet = new Set<string>()
   const pairs: CandidatePair[] = []
 
+  // A pair has the same cosine in both directions. Keep only the best K
+  // neighbours per page instead of sorting every full row of the matrix.
+  const vectors = subset.map(page => embeddings.get(page.id))
+  const best = subset.map(() => [] as { j: number; sim: number }[])
+  function offer(i: number, j: number, sim: number) {
+    const row = best[i]
+    if (topK <= 0 || (row.length >= topK && sim <= row[row.length - 1].sim)) return
+    let at = row.length
+    while (at && row[at - 1].sim < sim) at--
+    row.splice(at, 0, { j, sim })
+    if (row.length > topK) row.pop()
+  }
+  let lastYield = Date.now()
   for (let i = 0; i < subset.length; i++) {
-    const vi = embeddings.get(subset[i].id)
-    if (!vi) continue
-    const scored: Array<{ j: number; sim: number }> = []
-    for (let j = 0; j < subset.length; j++) {
-      if (i === j) continue
-      const vj = embeddings.get(subset[j].id)
-      const sim = cosineSimilarity(vi, vj)
-      if (sim >= threshold) scored.push({ j, sim })
+    if (Date.now() - lastYield >= 32) {
+      await new Promise(resolve => setTimeout(resolve, 0))
+      lastYield = Date.now()
     }
-    scored.sort((a, b) => b.sim - a.sim)
-
-    for (let k = 0; k < Math.min(topK, scored.length); k++) {
+    throwIfAborted(opts.signal)
+    const vi = vectors[i]
+    if (!vi) continue
+    for (let j = i + 1; j < subset.length; j++) {
+      if (!vectors[j]) continue
+      const sim = cosineSimilarity(vi, vectors[j])
+      if (sim >= threshold) {
+        offer(i, j, sim)
+        offer(j, i, sim)
+      }
+    }
+    for (const { j } of best[i]) {
       const a = subset[i].id
-      const b = subset[scored[k].j].id
+      const b = subset[j].id
       const key = a < b ? `${a}\t${b}` : `${b}\t${a}`
       if (!pairSet.has(key)) {
         pairSet.add(key)

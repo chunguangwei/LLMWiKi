@@ -35,6 +35,7 @@ vi.mock("@/commands/fs", () => ({
   listDirectory: mockListDirectory,
   readFile: mockReadFile,
   writeFile: vi.fn(),
+  writeFileAtomic: vi.fn(),
   deleteFile: vi.fn(),
 }))
 vi.mock("@/lib/project-store", () => ({
@@ -51,7 +52,8 @@ vi.mock("@/lib/dedup_embedding", () => ({
   },
 }))
 
-import { buildDedupLlmCall, runDuplicateDetection } from "./dedup-runner"
+import { writeFile, writeFileAtomic, deleteFile } from "@/commands/fs"
+import { buildDedupLlmCall, runDuplicateDetection, executeMerge, loadAllWikiPages } from "./dedup-runner"
 import type { LlmConfig } from "@/stores/wiki-store"
 
 const cfg: LlmConfig = {
@@ -294,9 +296,7 @@ describe("runDuplicateDetection embedding prefilter", () => {
     setupEmbeddingConfig()
     mockCandidatePairs.mockRejectedValue(new Error("Duplicate prefilter embedded only 2/251 pages"))
 
-    const result = await runDuplicateDetection("/project", cfg)
-
-    expect(result).toEqual([])
+    await expect(runDuplicateDetection("/project", cfg)).rejects.toThrow(/embedded only/)
     expect(mockStreamChat).not.toHaveBeenCalled()
   })
 
@@ -344,5 +344,124 @@ describe("runDuplicateDetection embedding prefilter", () => {
     await expect(runDuplicateDetection("/project", cfg, { signal: controller.signal }))
       .rejects.toThrow(/cancelled/i)
     expect(mockStreamChat).not.toHaveBeenCalled()
+  })
+})
+
+describe("large and failed scans", () => {
+  it("respects small context budgets even for long titles and tags", async () => {
+    setupLargeProject(81)
+    setupEmbeddingConfig(false)
+    mockLoadNotDuplicates.mockResolvedValue([])
+    mockReadFile.mockResolvedValue("---\ntype: entity\ntitle: " + "a".repeat(1500) + "\ntags: [" + "b".repeat(900) + "]\n---\nbody")
+    mockDetectorGroup()
+    await runDuplicateDetection("/project", cfg)
+    for (const [, messages] of mockStreamChat.mock.calls) {
+      expect(messages[0].content.length + messages[1].content.length).toBeLessThan(cfg.maxContextSize)
+    }
+  })
+
+  it("bounds dense clusters without splitting candidate pairs", async () => {
+    setupLargeProject(163)
+    setupEmbeddingConfig()
+    mockLoadNotDuplicates.mockResolvedValue([])
+    const paths = Array.from({ length: 163 }, (_, i) => "wiki/entities/p" + i + ".md")
+    mockCandidatePairs.mockResolvedValue(paths.slice(1).map(path => [paths[0], path]))
+    mockClusterByPairs.mockReturnValue([paths])
+    mockDetectorGroup()
+    await runDuplicateDetection("/project", cfg)
+    const covered = new Set()
+    for (const call of mockStreamChat.mock.calls) {
+      const slugs = Array.from((call[1][1].content as string).matchAll(/slug=(p\d+),/g), match => match[1])
+      expect(slugs.length).toBeLessThanOrEqual(80)
+      expect(slugs).toContain("p0")
+      slugs.forEach(slug => covered.add(slug))
+    }
+    expect(covered.size).toBe(163)
+  })
+
+  it("includes the tail beyond 5000 in overlapping embedding windows", async () => {
+    setupLargeProject(5001)
+    setupEmbeddingConfig()
+    mockLoadNotDuplicates.mockResolvedValue([])
+    mockCandidatePairs.mockResolvedValue([])
+    await runDuplicateDetection("/project", cfg)
+    const windows = mockCandidatePairs.mock.calls.map(([pages]) => pages.map((p: { id: string }) => p.id))
+    expect(windows.every(ids => ids.length <= 5000)).toBe(true)
+    expect(new Set(windows.flat()).size).toBe(5001)
+    expect(windows.flat().length).toBeGreaterThan(5001)
+  })
+
+  it("does not repeat paid detector calls as a full scan on model errors", async () => {
+    setupThreePageProject()
+    setupEmbeddingConfig()
+    mockLoadNotDuplicates.mockResolvedValue([])
+    mockCandidatePairs.mockResolvedValue([[FOO_REL, BAR_REL]])
+    mockClusterByPairs.mockReturnValue([[FOO_REL, BAR_REL]])
+    mockStreamChat.mockImplementation(async (_c, _m, cb) => cb.onError(new Error("rate limit")))
+    await expect(runDuplicateDetection("/project", cfg)).rejects.toThrow("rate limit")
+    expect(mockStreamChat).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe("safe duplicate merges", () => {
+  const group = { slugs: ["foo", "bar"], confidence: "high" as const, reason: "" }
+  beforeEach(() => {
+    vi.mocked(writeFile).mockReset()
+    vi.mocked(writeFileAtomic).mockReset()
+    vi.mocked(deleteFile).mockReset()
+    setupThreePageProject()
+  })
+
+  it("stops if a page changes during generation", async () => {
+    mockStreamChat.mockImplementation(async (_c, _m, cb) => {
+      mockReadFile.mockResolvedValue("manual edit")
+      cb.onToken("---\ntype: entity\n---\nmerged")
+      cb.onDone()
+    })
+    await expect(executeMerge("/project", group, "foo", cfg)).rejects.toThrow(/changed/)
+    expect(writeFileAtomic).not.toHaveBeenCalled()
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
+  it("backs up the index once and keeps originals when rewriting it fails", async () => {
+    mockListDirectory.mockResolvedValue([FOO_REL, BAR_REL, "wiki/index.md"].map(path =>
+      ({ name: path.split("/").pop(), path: "/project/" + path, is_dir: false })))
+    mockReadFile.mockImplementation(async path => path.endsWith("index.md") ? "- [[entities/bar]]\n- [[foo]]" : "original")
+    mockStreamChat.mockImplementation(async (_c, _m, cb) => {
+      cb.onToken("---\ntype: entity\n---\nmerged")
+      cb.onDone()
+    })
+    vi.mocked(writeFileAtomic).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("disk full"))
+    await expect(executeMerge("/project", group, "foo", cfg)).rejects.toThrow(/disk full/)
+    expect(writeFile).toHaveBeenCalledWith(expect.stringContaining("/wiki/index.md"), "- [[entities/bar]]\n- [[foo]]")
+    expect(writeFileAtomic).toHaveBeenCalledWith("/project/wiki/index.md", "- [[foo]]")
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
+  it.each(["truncated", "empty", "invalid", "cancelled"])("rejects %s output before writing", async mode => {
+    const controller = new AbortController()
+    mockStreamChat.mockImplementation(async (_c, _m, cb) => {
+      if (mode === "cancelled") controller.abort()
+      cb.onToken(mode === "empty" ? "" : mode === "invalid" ? "error" : "---\ntype: entity\n---\npartial")
+      cb.onDone({ truncated: mode === "truncated" })
+    })
+    await expect(executeMerge("/project", group, "foo", cfg, { signal: controller.signal })).rejects.toThrow()
+    expect(writeFile).not.toHaveBeenCalled()
+    expect(deleteFile).not.toHaveBeenCalled()
+  })
+
+  it("excludes raw wiki folders even in a project named wiki", async () => {
+    mockListDirectory.mockResolvedValue(["raw/sources/wiki/entities/foo.md", "wiki/entities/foo.md"].map(path =>
+      ({ name: "foo.md", path: "/wiki/" + path, is_dir: false })))
+    expect((await loadAllWikiPages("/wiki")).map(page => page.path)).toEqual([FOO_REL])
+  })
+
+  it("rejects ambiguous page names before invoking the model", async () => {
+    mockListDirectory.mockResolvedValue([FOO_REL, BAR_REL, "wiki/concepts/foo.md"].map(path =>
+      ({ name: path.split("/").pop(), path: "/project/" + path, is_dir: false })))
+    mockDetectorGroup()
+    await expect(executeMerge("/project", group, "foo", cfg)).rejects.toThrow(/ambiguous/i)
+    expect(mockStreamChat).not.toHaveBeenCalled()
+    expect(deleteFile).not.toHaveBeenCalled()
   })
 })

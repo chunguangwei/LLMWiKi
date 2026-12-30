@@ -28,6 +28,7 @@
  * transforms data.
  */
 
+import { mapMarkdownProse } from "./markdown-prose"
 import { parseFrontmatter } from "./frontmatter"
 import {
   parseFrontmatterArray,
@@ -38,6 +39,9 @@ import {
 // ──────────────────────────────────────────────────────────────────
 // Types
 // ──────────────────────────────────────────────────────────────────
+
+/** A retry could overwrite newer edits or repeat a partially applied merge. */
+export class MergeConflictError extends Error {}
 
 export interface EntitySummary {
   /** kebab-case slug (basename without `.md`). */
@@ -211,13 +215,19 @@ Rules:
 export async function detectDuplicateGroups(
   summaries: EntitySummary[],
   llmCall: DedupLlmCall,
-  options: { signal?: AbortSignal; notDuplicates?: string[][] } = {},
+  options: { signal?: AbortSignal; notDuplicates?: string[][]; maxContextSize?: number } = {},
 ): Promise<DuplicateGroup[]> {
   if (summaries.length < 2) return []
 
-  const userMessage = buildDetectorUserMessage(summaries)
+  const context = options.maxContextSize
+  // Configured context is measured in characters. Leave room for the
+  // response and never truncate a slug, which identifies the source file.
+  const available = context && context > 0
+    ? Math.floor(context * 0.8) - DETECTOR_SYSTEM_PROMPT.length - 128
+    : Infinity
+  const userMessage = buildDetectorUserMessage(summaries, Math.floor(available / summaries.length))
   const response = await llmCall(DETECTOR_SYSTEM_PROMPT, userMessage, options.signal)
-  const parsed = parseDetectorResponse(response)
+  const parsed = parseDetectorResponse(response, true)
 
   const validSlugs = new Set(summaries.map((s) => s.slug))
   const notDupSet = new Set(
@@ -225,16 +235,19 @@ export async function detectDuplicateGroups(
   )
 
   return parsed
-    .map((g) => ({ ...g, slugs: g.slugs.filter((s) => validSlugs.has(s)) }))
+    .map((g) => ({ ...g, slugs: [...new Set(g.slugs.filter((s) => validSlugs.has(s)))] }))
     .filter((g) => g.slugs.length >= 2)
     .filter((g) => !notDupSet.has(normalizeGroupKey(g.slugs)))
 }
 
-function buildDetectorUserMessage(summaries: EntitySummary[]): string {
+function buildDetectorUserMessage(summaries: EntitySummary[], rowBudget: number): string {
   const lines = summaries.map((s) => {
     const tagPart = s.tags.length > 0 ? ` [${s.tags.join(", ")}]` : ""
     const descPart = s.description ? ` — ${s.description}` : ""
-    return `- type=${s.type}, slug=${s.slug}, title=${JSON.stringify(s.title)}${tagPart}${descPart}`
+    const prefix = `- type=${truncate(s.type, 32)}, slug=${s.slug}, title=`
+    const remaining = rowBudget - prefix.length - 1
+    if (remaining < 4) throw new Error("Duplicate scan context too small for page names")
+    return prefix + truncate(JSON.stringify(s.title) + tagPart + descPart, remaining)
   })
   return `## Wiki pages to scan (${summaries.length} entries)\n\n${lines.join("\n")}\n\nReturn duplicate groups as JSON only.`
 }
@@ -243,22 +256,25 @@ function buildDetectorUserMessage(summaries: EntitySummary[]): string {
  * Tolerant JSON extraction. The LLM might wrap output in code
  * fences (\`\`\`json), prepend "Sure, here you go:", or trail
  * with a polite "Let me know if...". Pull the first {…} block
- * with balanced braces and parse it. Returns [] for any failure
- * — the caller treats "no duplicates found" identically to "LLM
- * output garbled".
+ * with balanced braces. Scans must distinguish invalid output from a valid
+ * empty list. Standalone callers can still use the tolerant parser.
  */
-export function parseDetectorResponse(raw: string): DuplicateGroup[] {
+export function parseDetectorResponse(raw: string, strict = false): DuplicateGroup[] {
+  const invalid = (): DuplicateGroup[] => {
+    if (strict) throw new Error("Invalid duplicate scan response: expected a JSON groups array")
+    return []
+  }
   const jsonText = extractFirstJsonObject(raw)
-  if (!jsonText) return []
+  if (!jsonText) return invalid()
   let parsed: unknown
   try {
     parsed = JSON.parse(jsonText)
   } catch {
-    return []
+    return invalid()
   }
-  if (!parsed || typeof parsed !== "object") return []
+  if (!parsed || typeof parsed !== "object") return invalid()
   const groupsRaw = (parsed as { groups?: unknown }).groups
-  if (!Array.isArray(groupsRaw)) return []
+  if (!Array.isArray(groupsRaw)) return invalid()
 
   const out: DuplicateGroup[] = []
   for (const g of groupsRaw) {
@@ -356,13 +372,19 @@ export async function mergeDuplicateGroup(
       `canonicalSlug "${req.canonicalSlug}" is not in the group: ${req.group.map((p) => p.slug).join(", ")}`,
     )
   }
-  if (req.group.length < 2) {
+  if (new Set(req.group.map(page => page.path)).size < 2) {
     throw new Error("mergeDuplicateGroup requires at least 2 pages in the group")
   }
 
   // 1. LLM body merge
-  const userMessage = buildMergerUserMessage(req.group)
+  const userMessage = buildMergerUserMessage(req.group, req.canonicalSlug)
   const llmOutput = await llmCall(MERGER_SYSTEM_PROMPT, userMessage, options.signal)
+
+  if (options.signal?.aborted) throw new Error("Duplicate merge cancelled")
+  const parsed = parseFrontmatter(llmOutput)
+  if (!parsed.frontmatter || !parsed.body.trim()) {
+    throw new MergeConflictError("Incomplete merged page: expected frontmatter and non-empty body")
+  }
 
   // 2. Frontmatter union (deterministic post-processing of LLM output).
   //    For each unioned field, fold every input page's values into
@@ -372,11 +394,9 @@ export async function mergeDuplicateGroup(
     merged = mergeArrayFieldsIntoContent(merged, page.content, [...FIELDS_TO_UNION])
   }
 
-  // 3. Stamp updated to today and force a sensible title.
+  // 3. Stamp updated to today and retain the merged title.
   const today = (options.today ?? defaultToday)()
   merged = setFrontmatterScalar(merged, "updated", today)
-  // If LLM output's frontmatter parses cleanly we leave its title;
-  // if not, the application layer doesn't try to manufacture one.
 
   // 4. Cross-reference rewrites: every other wiki page that mentions
   //    a non-canonical slug needs its wikilinks / related entries
@@ -385,11 +405,15 @@ export async function mergeDuplicateGroup(
   for (const page of req.group) {
     if (page.slug !== req.canonicalSlug) {
       slugRedirects.set(page.slug, req.canonicalSlug)
+      slugRedirects.set(page.path.replace(/^wiki\//, "").replace(/\.md$/, ""), canonical.path.replace(/^wiki\//, "").replace(/\.md$/, ""))
     }
   }
+  merged = rewriteCrossReferences(merged, slugRedirects)
+  const removed = new Set(slugRedirects.keys())
   const rewrites: MergeResult["rewrites"] = []
   for (const page of req.otherWikiPages) {
-    const rewritten = rewriteCrossReferences(page.content, slugRedirects)
+    const original = page.path === "wiki/index.md" ? rewriteIndexMd(page.content, removed) : page.content
+    const rewritten = rewriteCrossReferences(original, slugRedirects)
     if (rewritten !== page.content) {
       rewrites.push({ path: page.path, newContent: rewritten })
     }
@@ -421,6 +445,7 @@ export async function mergeDuplicateGroup(
 
 function buildMergerUserMessage(
   group: { slug: string; content: string }[],
+  canonicalSlug: string,
 ): string {
   const sections = group.map((p, i) => {
     return [
@@ -432,7 +457,7 @@ function buildMergerUserMessage(
   })
   return [
     `These ${group.length} wiki pages have been confirmed by the user to describe the same topic.`,
-    `Merge them into a single coherent page (the canonical slug will be "${group[0].slug}" or whichever the caller chose).`,
+    `Merge them into a single coherent page (the canonical slug will be "${canonicalSlug}").`,
     "",
     sections.join("\n---\n\n"),
     "",
@@ -457,19 +482,23 @@ export function rewriteCrossReferences(
   content: string,
   slugRedirects: Map<string, string>,
 ): string {
-  let out = content
-
-  // 1. Wikilinks in the body — both [[slug]] and [[slug|alias]].
-  for (const [oldSlug, newSlug] of slugRedirects) {
-    const escaped = escapeRegex(oldSlug)
-    const re = new RegExp(`\\[\\[${escaped}(\\|[^\\]]+)?\\]\\]`, "g")
-    out = out.replace(re, (_match, alias) => `[[${newSlug}${alias ?? ""}]]`)
+  function redirect(target: string): string {
+    const parts = target.match(/^(\s*(?:\.\/)?(?:wiki\/)?)([^#]+?)(\.md)?(#[^\n]*)?(\s*)$/)
+    if (!parts) return target
+    const [, prefix, key, ext = "", heading = "", spaces] = parts
+    const next = slugRedirects.get(key)
+    return next ? prefix + next + ext + heading + spaces : target
   }
+  const header = content.match(/^---\r?\n[\s\S]*?\r?\n---(?:\r?\n|$)/)?.[0] ?? ""
+  let out = header + mapMarkdownProse(content.slice(header.length), text =>
+    text.replace(/(?<![!\\])\[\[([^\]|\n]+)(\|[^\]\n]*)?\]\]/g,
+      (_, target, alias) => `[[${redirect(target)}${alias ?? ""}]]`),
+  )
 
   // 2. & 3. `related` field — re-parse and rewrite.
   const existing = parseFrontmatterArray(out, "related")
   if (existing.length > 0) {
-    const rewritten = existing.map((s) => slugRedirects.get(s) ?? s)
+    const rewritten = existing.map(redirect)
     // Deduplicate (case-insensitive, first-seen casing wins)
     const seen = new Set<string>()
     const unique: string[] = []
@@ -488,10 +517,6 @@ export function rewriteCrossReferences(
   }
 
   return out
-}
-
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")
 }
 
 function setFrontmatterScalar(
@@ -523,37 +548,20 @@ function defaultToday(): string {
 /**
  * Remove entries for merged-away slugs from `wiki/index.md`.
  * Index files are typically formatted as bullet / link lists
- * grouped by section. This is a CONSERVATIVE rewriter:
- *   - Removes any whole line that contains a markdown link or
- *     wikilink to a merged-away slug.
- *   - Preserves all other content verbatim (other sections,
- *     intros, the canonical entry).
- * The caller (UI) shows the user a diff before writing so any
- * over-removal is visible.
+ * grouped by section. Only drop single-link list entries. Redirect
+ * links inside prose and multi-link lines in the normal rewrite pass.
  */
 export function rewriteIndexMd(
   content: string,
   removedSlugs: Set<string>,
 ): string {
   if (removedSlugs.size === 0) return content
-  const lines = content.split("\n")
-  const out: string[] = []
-  for (const line of lines) {
-    if (lineRefersToSlug(line, removedSlugs)) continue
-    out.push(line)
-  }
-  return out.join("\n")
-}
-
-function lineRefersToSlug(line: string, slugs: Set<string>): boolean {
-  for (const slug of slugs) {
-    const escaped = escapeRegex(slug)
-    // Wikilink form: [[slug]] or [[slug|alias]]
-    if (new RegExp(`\\[\\[${escaped}(\\|[^\\]]*)?\\]\\]`).test(line)) return true
-    // Markdown link form: [...](slug.md) or [...](path/slug.md)
-    if (new RegExp(`\\(([^)]*\\/)?${escaped}\\.md\\)`).test(line)) return true
-    // Bare slug.md mention (rare but seen in raw lists)
-    if (new RegExp(`\\b${escaped}\\.md\\b`).test(line)) return true
-  }
-  return false
+  return mapMarkdownProse(content, line => {
+    if (!/^\s*(?:[-*+]|\d+\.)\s+/.test(line)) return line
+    const links = [...line.matchAll(/\[\[([^\]|#]+)(?:[^\]\n]*)\]\]|\[[^\]\n]*\]\(([^)#]+)(?:#[^)]*)?\)/g)]
+    if (links.length !== 1) return line
+    const target = (links[0][1] ?? links[0][2]).trim().replace(/^(?:\.\/)?(?:wiki\/)?/, "").replace(/\.md$/, "")
+    if (/^[a-z]+:|^\//i.test(target)) return line
+    return removedSlugs.has(target) || removedSlugs.has(target.split("/").pop()!) ? "" : line
+  })
 }
