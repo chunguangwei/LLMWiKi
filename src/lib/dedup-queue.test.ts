@@ -7,7 +7,7 @@ vi.mock("./dedup-runner", () => ({
 
 vi.mock("@/commands/fs", () => ({
   readFile: vi.fn(),
-  writeFile: vi.fn(),
+  writeFileAtomic: vi.fn(),
 }))
 
 const TEST_ID = "test-project-uuid"
@@ -38,13 +38,13 @@ import {
   resumeProcessing,
 } from "./dedup-queue"
 import { executeMerge } from "./dedup-runner"
-import { readFile, writeFile } from "@/commands/fs"
+import { readFile, writeFileAtomic } from "@/commands/fs"
 import { useWikiStore } from "@/stores/wiki-store"
 import { MergeConflictError, type DuplicateGroup } from "./dedup"
 
 const mockExecuteMerge = vi.mocked(executeMerge)
 const mockReadFile = vi.mocked(readFile)
-const mockWriteFile = vi.mocked(writeFile)
+const mockWriteFile = vi.mocked(writeFileAtomic)
 
 function makeGroup(slugs: string[]): DuplicateGroup {
   return { slugs, confidence: "high", reason: "test" }
@@ -91,6 +91,21 @@ describe("dedup-queue — basic enqueue + processing", () => {
 
     expect(mockExecuteMerge).toHaveBeenCalledOnce()
     expect(getQueue()).toHaveLength(0)
+  })
+
+  it("never lets a slow enqueue overwrite a later cancellation on disk", async () => {
+    const blocked = createDeferred<void>()
+    let disk = ""
+    mockWriteFile.mockImplementationOnce(async (_, data) => {
+      await blocked.promise
+      disk = data
+    }).mockImplementation(async (_, data) => { disk = data })
+    const queued = enqueueMerge(TEST_ID, makeGroup(["a", "b"]), "a")
+    const cancelled = cancelTask(getQueue()[0].id)
+    await flushMicrotasks(5)
+    blocked.resolve()
+    await Promise.all([queued, cancelled])
+    expect(JSON.parse(disk)).toEqual([])
   })
 
   it("persists pending queue to disk", async () => {

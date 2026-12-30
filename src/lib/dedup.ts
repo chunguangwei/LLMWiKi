@@ -499,6 +499,7 @@ export function rewriteCrossReferences(
   const existing = parseFrontmatterArray(out, "related")
   if (existing.length > 0) {
     const rewritten = existing.map(redirect)
+    if (rewritten.every((value, i) => value === existing[i])) return out
     // Deduplicate (case-insensitive, first-seen casing wins)
     const seen = new Set<string>()
     const unique: string[] = []
@@ -556,12 +557,18 @@ export function rewriteIndexMd(
   removedSlugs: Set<string>,
 ): string {
   if (removedSlugs.size === 0) return content
+  const hasQualifiedPaths = [...removedSlugs].some(key => key.includes("/"))
   return mapMarkdownProse(content, line => {
-    if (!/^\s*(?:[-*+]|\d+\.)\s+/.test(line)) return line
+    // Inline code splits a line into several prose segments. Never drop
+    // part of a line, or a bullet that merely mentions a removed page.
+    if (!/^\s*(?:[-*+]|\d+\.)\s+\[/.test(line)) return line
     const links = [...line.matchAll(/\[\[([^\]|#]+)(?:[^\]\n]*)\]\]|\[[^\]\n]*\]\(([^)#]+)(?:#[^)]*)?\)/g)]
     if (links.length !== 1) return line
+    const rest = line.slice((links[0].index ?? 0) + links[0][0].length).trim()
+    if (rest && !/^[—–-]\s/.test(rest)) return line
     const target = (links[0][1] ?? links[0][2]).trim().replace(/^(?:\.\/)?(?:wiki\/)?/, "").replace(/\.md$/, "")
     if (/^[a-z]+:|^\//i.test(target)) return line
-    return removedSlugs.has(target) || removedSlugs.has(target.split("/").pop()!) ? "" : line
-  })
+    const slug = target.split("/").pop()!
+    return removedSlugs.has(target) || (!hasQualifiedPaths && removedSlugs.has(slug)) ? "" : line
+  }, true)
 }

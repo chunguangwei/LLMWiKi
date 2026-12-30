@@ -1,5 +1,5 @@
 /** Transform prose while preserving fenced, indented and inline code. */
-export function mapMarkdownProse(body: string, transform: (text: string) => string): string {
+export function mapMarkdownProse(body: string, transform: (text: string) => string, wholeLinesOnly = false): string {
   let fence: { marker: "`" | "~"; length: number } | null = null
 
   return body.replace(/.*(?:\r?\n|$)/g, (line) => {
@@ -20,6 +20,7 @@ export function mapMarkdownProse(body: string, transform: (text: string) => stri
     }
     if (fence || /^(?: {4}|\t)/.test(content)) return line
 
+    if (wholeLinesOnly) return line.includes('`') ? line : transform(line)
     return replaceOutsideInlineCode(line, transform)
   })
 }

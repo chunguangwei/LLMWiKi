@@ -15,7 +15,7 @@
  * same retry-up-to-3 policy, same registry-based path resolution so
  * a relocated project still finds its tasks.
  */
-import { readFile, writeFile } from "@/commands/fs"
+import { readFile, writeFileAtomic } from "@/commands/fs"
 import { useWikiStore } from "@/stores/wiki-store"
 import { normalizePath } from "@/lib/path-utils"
 import { getProjectPathById } from "@/lib/project-identity"
@@ -56,12 +56,22 @@ function queueFilePath(projectPath: string): string {
   return `${normalizePath(projectPath)}/.llm-wiki/dedup-queue.json`
 }
 
+// Serialize snapshots per file, including cancellation and project switches.
+const queueWrites = new Map<string, Promise<void>>()
+
 async function saveQueue(projectPath: string): Promise<void> {
+  const path = queueFilePath(projectPath)
+  const data = JSON.stringify(queue.filter(t => t.status !== "done"), null, 2)
+  const write = () => writeFileAtomic(path, data)
+  const previous = queueWrites.get(path)
+  const pending = previous ? previous.then(write, write) : write()
+  queueWrites.set(path, pending)
   try {
-    const toSave = queue.filter((t) => t.status !== "done")
-    await writeFile(queueFilePath(projectPath), JSON.stringify(toSave, null, 2))
-  } catch {
-    // non-critical
+    await pending
+  } catch (error) {
+    console.warn("[Dedup Queue] Could not save queue", error)
+  } finally {
+    if (queueWrites.get(path) === pending) queueWrites.delete(path)
   }
 }
 
@@ -70,7 +80,9 @@ async function loadQueue(
   projectId: string,
 ): Promise<DedupTask[]> {
   try {
-    const raw = await readFile(queueFilePath(projectPath))
+    const path = queueFilePath(projectPath)
+    await queueWrites.get(path)?.catch(() => {})
+    const raw = await readFile(path)
     const tasks = JSON.parse(raw) as DedupTask[]
     return tasks.map((t) => ({
       ...t,

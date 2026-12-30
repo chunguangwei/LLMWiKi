@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — one-click web page capture with auto-ingest into knowledge base
 - **Local HTTP API + MCP Server + AI Agent Skill** — built-in `127.0.0.1:19828` JSON API and bundled MCP server for hybrid search, file read, graph traversal, and source rescan; ready-made [agent skill](https://github.com/nashsu/llm_wiki_skill) installs into Claude Code / Codex with one command (`npx skills add …`)
 
+## v0.9.9 · Duplicate scans and safer merges
+
+Scan large wikis in batches and cancel from Maintenance. Merges stop on conflicts and preserve section links and index notes. [v0.9.9](docs/release-0.9.9.md)
+
 ## v0.9.8 · Review and chat history
 
 Project switches protect pending reviews. Older chats merge with local history. Repairing cached imports preserves existing pages, and link fixes retain sections and aliases. [v0.9.8](docs/release-0.9.8.md)

@@ -235,6 +235,11 @@ describe("rewriteCrossReferences", () => {
       "[[wiki/concepts/a.md#Section|Text]] [[a#More]] `[[b]]` ![[b]]\n~~~\n[[b]]\n~~~")
   })
 
+  it("leaves unrelated related fields byte-identical", () => {
+    const text = PAGE("related: [Foo, foo]", "no matching references")
+    expect(rewriteCrossReferences(text, new Map([["old", "new"]]))).toBe(text)
+  })
+
   it("rewrites bare wikilinks", () => {
     const out = rewriteCrossReferences(
       "See [[old-slug]] for context.",
@@ -311,6 +316,18 @@ describe("rewriteCrossReferences", () => {
 // ──────────────────────────────────────────────────────────────────
 
 describe("rewriteIndexMd", () => {
+  it("keeps prose, code, embeds and unrelated same-name paths in the index", () => {
+    const input = [
+      "- [[old]] `example`",
+      "- See [[old]] for historical details",
+      "- [[old]] with `code` and [[keep]]",
+      "- ![[old]]",
+      "- [[other/old]]",
+      "- [[entities/old]]",
+    ]
+    expect(rewriteIndexMd(input.join("\n"), new Set(["old", "entities/old"]))).toBe(input.slice(0, -1).join("\n") + "\n")
+  })
+
   it("removes lines linking to merged-away slugs (markdown link form)", () => {
     const input = [
       "## Entities",

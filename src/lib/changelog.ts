@@ -56,6 +56,22 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.9",
+    date: "2026-12-30",
+    highlights: {
+      en: [
+        "Scan beyond 5,000 pages in batches sized for your model. Cancel a scan from Maintenance.",
+        "Merge stops on ambiguous names, incomplete model output or conflicting edits. Check the backup before retrying a partial merge.",
+        "Merges preserve section links, aliases and index notes. Cancelled tasks no longer reappear after a delayed save.",
+      ],
+      zh: [
+        "查重按模型上下文分批，向量筛选覆盖前 5,000 页以后的内容。可在维护面板取消扫描。",
+        "遇到同名页面、模型输出不完整或编辑冲突时停止合并。若部分文件已写入，请先核对备份再重试。",
+        "修复合并时章节链接、别名和索引说明丢失的问题，避免保存延迟导致已取消的任务重新出现。",
+      ],
+    },
+  },
+  {
     version: "0.9.8",
     date: "2026-12-30",
     highlights: {
