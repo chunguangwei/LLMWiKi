@@ -6,9 +6,11 @@
 
 ## 当前发布记录
 
-2026-12-30 发布的 [v0.9.6](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.6) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.6.md)。
+2026-12-30 发布的 [v0.9.7](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.7) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.7.md)。
 
-### 上一版本
+### 历史版本
+
+2026-12-30 发布的 [v0.9.6](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.6) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.6.md)。
 
 2026-12-30 发布的 [v0.9.5](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.5) 已通过三平台 CI、四平台构建和浏览器扩展打包。21 个发布附件、13 个更新条目和 9 个签名文件均已核对，详见 [发布记录](release-0.9.5.md)。
 
@@ -89,7 +91,7 @@ GitHub Actions（`.github/workflows/build.yml`）随后自动：
 ### 构建后自动清理本机缓存
 
 - 本地执行 `npm run tauri build` 打包成功后自动清理。开发、调试、仅编译（`--no-bundle`）和失败的构建会保留缓存。单独运行 `npm run build` 或 `npm run build:desktop` 会保留前端产物供预览或打包。
-- GitHub 发版时，创建与 package.json 版本一致的本地标签后，使用 `npm run release:publish` 推送标签并保持终端运行。脚本通过已登录的 GitHub CLI 等待对应提交的工作流成功，确认正式版及非空的 latest.json 后清理本机。直接推送标签只触发远程构建。若已推送或等待中断，运行 `npm run release:watch` 恢复检查，无需再次推送。
+- GitHub 发版时，创建与 package.json 版本一致的本地标签后，使用 `npm run release:publish` 推送标签并保持终端运行。脚本通过已登录的 GitHub CLI 等待对应提交的工作流成功，确认正式版及非空的 latest.json 后清理本机。直接推送标签只触发远程构建。GitHub 状态读取失败时最多自动重试 4 次。若已推送或等待中断，运行 `npm run release:watch` 恢复检查，无需再次推送。
 - 清理范围包括默认 src-tauri/target 下 debug、release 及跨平台目标中的 deps、build、incremental、.fingerprint，以及前端 dist 和两个 TypeScript 增量文件。保留 bundle、签名、独立可执行文件、MCP 资源和依赖。下次 Rust 编译耗时会增加。
 - 请避免同时在同一工作区构建或调试。确认没有构建在运行后，可用 `npm run clean:build` 手动清理。
 
