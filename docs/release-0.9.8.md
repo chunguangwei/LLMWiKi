@@ -13,3 +13,8 @@
 ## 验证
 
 本地干净安装、桌面前端构建、214 个文件中的 2,879 项模拟测试、25 项 MCP 测试和 1 项清理回归测试均通过。审阅及聊天读写使用临时目录验证，导入使用模拟模型，未调用付费服务。
+
+- 2026-12-30 19:45（北京时间）正式发布，标签对应提交 `d7af65f`。[三平台 CI](https://github.com/chunguangwei/LLMWiKi/actions/runs/52723723276) 通过。Rust 测试在 macOS 和 Linux 各通过 494 项，Windows 通过 476 项，各忽略 2 项，零失败。
+- [发布工作流](https://github.com/chunguangwei/LLMWiKi/actions/runs/52727055428) 的 7 个任务全部通过。CI 和打包各因 macOS 运行器容量不足重试一次。macOS Apple Silicon、Windows x64、Linux x64 和 ARM64 安装包及浏览器扩展已上线，共 21 个非空附件。
+- 公开 latest.json 返回 0.9.8，13 个条目的下载地址均对应正式附件，签名字段与 9 个签名文件一致。清单、签名和扩展 ZIP 的 SHA-256 与 GitHub 记录一致。已校验扩展 ZIP 完整性、版本、图标、后台脚本和弹窗文件。未逐个安装或独立验签桌面安装包。
+- 发布后自动清理本机 dist 和两个 TypeScript 增量文件，保留运行依赖。
