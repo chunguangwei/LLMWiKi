@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — 웹 페이지를 한 번의 클릭으로 캡처하고 지식 베이스에 자동 인제스트합니다
 - **로컬 HTTP API + MCP Server + AI Agent Skill** — 내장 `127.0.0.1:19828` JSON API와 번들 MCP Server를 통해 하이브리드 검색, 파일 읽기, 그래프 탐색, 소스 재스캔을 지원합니다. 바로 사용할 수 있는 [agent skill](https://github.com/nashsu/llm_wiki_skill)은 한 줄 명령(`npx skills add ...`)으로 Claude Code / Codex에 설치할 수 있습니다
 
+## v0.9.7 · 검색 및 검토 개선
+
+검색 결과 수를 늘려도 기존 순위가 유지됩니다. 검토 화면에서 관련 페이지를 열 수 있으며 게이트웨이, MinerU 클라우드, Linux 트레이 문제도 수정했습니다. [v0.9.7](docs/release-0.9.7.md)
+
 ## v0.9.6 · 차분한 블루 테마
 
 유리 질감의 W 아이콘과 함께 밝은 모드와 어두운 모드의 탐색 메뉴, 키보드 포커스, 채팅 도구와 브라우저 확장 프로그램에 파란색을 적용했습니다. [v0.9.6](docs/release-0.9.6.md)

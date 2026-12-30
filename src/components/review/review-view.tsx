@@ -1,3 +1,4 @@
+import { useFindingPreview } from "@/hooks/use-finding-preview"
 import { useCallback, useMemo, useState } from "react"
 import { queueResearch, queueResearchBatch } from "@/lib/deep-research"
 import {
@@ -87,6 +88,7 @@ export function ReviewView() {
     }
   }, [project, refreshing, setItems])
 
+  const preview = useFindingPreview("review")
   const handleResolve = useCallback(async (id: string, action: string) => {
     const pp = project ? normalizePath(project.path) : ""
     const item = items.find((i) => i.id === id)
@@ -171,27 +173,8 @@ export function ReviewView() {
         ? action.slice(5)
         : item?.affectedPages?.[0] ?? item?.sourcePath ?? ""
       if (!page) return
-      const normalizedPage = normalizePath(page)
       setReviewError(id, null)
-      if (normalizedPage.split("/").includes("..")) {
-        setReviewError(id, t("preview.loadFailed"))
-        return
-      }
-      const candidates = normalizedPage.startsWith(pp + "/")
-        ? [normalizedPage]
-        : normalizedPage.startsWith("wiki/") || normalizedPage.startsWith("raw/")
-          ? [`${pp}/${normalizedPage}`, `${pp}/${normalizedPage}.md`]
-          : [`${pp}/wiki/${normalizedPage}`, `${pp}/wiki/${normalizedPage}.md`]
-      for (const path of candidates) {
-        try {
-          const content = await readFile(path)
-          if (useWikiStore.getState().project === project) useWikiStore.getState().openFileInPreview(path, content)
-          return
-        } catch {
-          // try next
-        }
-      }
-      if (useWikiStore.getState().project === project) setReviewError(id, t("preview.loadFailed") + " · " + page)
+      await preview(page, () => setReviewError(id, t("preview.loadFailed") + " · " + page))
     } else if (action.startsWith("delete:") && project) {
       // Delete a file
       const filePath = action.slice(7)
@@ -214,10 +197,7 @@ export function ReviewView() {
       // Actions with "research" trigger deep research, not just page creation
       const searchConfig = useWikiStore.getState().searchApiConfig
       if (!hasConfiguredDeepResearchSources(searchConfig)) {
-        // No research source — fall through to create a page instead
-        if (item) {
-          handleResolve(id, "__create_page__:" + action)
-        }
+        await appDialog.alert({ message: t("research.notConfigured") })
         return
       }
       if (item) {
@@ -234,22 +214,12 @@ export function ReviewView() {
       } else {
         resolveItem(id, action)
       }
-    } else if (
-      (action.startsWith("__create_page__:") || actionLooksLikeCreate(action))
-      && project
-    ) {
-      // Create a wiki page from the review item's content. Accepts both
-      // the `__create_page__:` sentinel (forced via the "no search API"
-      // fallback branch above) and actions that heuristically look like
-      // a create instruction.
-      const realAction = action.startsWith("__create_page__:")
-        ? action.slice("__create_page__:".length)
-        : action
+    } else if (actionLooksLikeCreate(action) && project) {
       if (item) {
         try {
           setReviewWorking(id, true)
           setReviewError(id, null)
-          const drafts = createReviewPageDrafts(item, realAction)
+          const drafts = createReviewPageDrafts(item, action)
           const created: Array<{
             title: string
             dir: string
@@ -319,7 +289,7 @@ export function ReviewView() {
     } else {
       resolveItem(id, action)
     }
-  }, [appDialog, project, items, resolveItem, setReviewError, setReviewWorking, t])
+  }, [appDialog, preview, project, items, resolveItem, setReviewError, setReviewWorking, t])
 
   const pending = items.filter((i) => !i.resolved)
   const resolved = items.filter((i) => i.resolved)

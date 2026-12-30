@@ -1,3 +1,4 @@
+import { useFindingPreview } from "@/hooks/use-finding-preview"
 import { useState, useCallback, useEffect, useMemo, useRef } from "react"
 import {
   Link2Off,
@@ -65,7 +66,7 @@ export function LintView() {
   const appDialog = useAppDialog()
   const project = useWikiStore((s) => s.project)
   const llmConfig = useWikiStore((s) => s.llmConfig)
-  const openFileInPreview = useWikiStore((s) => s.openFileInPreview)
+  const preview = useFindingPreview("lint")
 
   // Dynamic type config based on i18n
   const typeConfig = useMemo(() => ({
@@ -190,23 +191,9 @@ export function LintView() {
     clearLintItems,
   ])
 
-  async function handleOpenPage(page: string) {
-    if (!project) return
-    const pp = normalizePath(project.path)
-    const relative = normalizePath(page).replace(/^wiki\//i, "")
-    if (!relative || relative.split("/").includes("..")) return
-    const path = `${pp}/wiki/${relative}`
+  function handleOpenPage(page: string) {
     setFixError(null)
-    for (const candidate of /\.md$/i.test(path) ? [path] : [path, `${path}.md`]) {
-      try {
-        const content = await readFile(candidate)
-        if (useWikiStore.getState().project === project) openFileInPreview(candidate, content)
-        return
-      } catch {
-        // Try the Markdown extension before surfacing the failure.
-      }
-    }
-    if (useWikiStore.getState().project === project) setFixError(t("preview.loadFailed") + " · " + page)
+    void preview(page, () => setFixError(t("preview.loadFailed") + " · " + page))
   }
 
   const addLintItemToReview = useCallback((item: LintItem) => {

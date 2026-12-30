@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — Web ページをワンクリックで取り込み、知識ベースへ自動インジェスト
 - **ローカル HTTP API + MCP Server + AI Agent Skill** — `127.0.0.1:19828` の JSON API と同梱 MCP Server でハイブリッド検索、ファイル読み取り、グラフ探索、ソース再スキャンを提供。専用の [agent skill](https://github.com/nashsu/llm_wiki_skill) はワンコマンドで Claude Code / Codex に追加可能（`npx skills add …`）
 
+## v0.9.7 · 検索とレビューの修正
+
+検索件数を増やしても既存の順位を維持します。レビューから対象ページを開けるようになり、ゲートウェイ、MinerU クラウド、Linux のトレイ関連の問題も修正しました。 [v0.9.7](docs/release-0.9.7.md)
+
 ## v0.9.6 · ブルーを基調とした新しいデザイン
 
 ガラス調の W アイコンに合わせ、ライト・ダーク両モードのナビゲーション、キーボードフォーカス、チャットツール、ブラウザー拡張の配色をブルーに統一しました。 [v0.9.6](docs/release-0.9.6.md)

@@ -52,6 +52,10 @@
 - **Chrome 网页剪藏** — 一键捕获网页内容，自动摄入知识库
 - **本地 HTTP API + MCP Server + AI Agent Skill** — 内置 `127.0.0.1:19828` JSON API 和随包提供的 MCP Server，支持 Hybrid 检索、文件读取、知识图谱遍历、源资料重新扫描；配套 [agent skill](https://github.com/nashsu/llm_wiki_skill) 一行命令接入 Claude Code / Codex（`npx skills add …`）
 
+## v0.9.7 · 搜索与审阅修复
+
+增加搜索返回数量时保留已有排序。检查与审阅可直接打开受影响的文件，同时修复网关响应头、MinerU 云端请求和 Linux 托盘兼容问题。 [v0.9.7](docs/release-0.9.7.md)
+
 ## v0.9.6 · 雾蓝与靛蓝主题
 
 折页 W 图标换上冰蓝玻璃质感。浅色与深色模式的导航、键盘焦点、聊天工具和浏览器剪藏扩展统一采用蓝调。 [v0.9.6](docs/release-0.9.6.md)

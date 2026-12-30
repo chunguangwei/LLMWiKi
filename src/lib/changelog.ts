@@ -56,6 +56,22 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.7",
+    date: "2026-12-30",
+    highlights: {
+      en: [
+        "Fixed connection failures with Unicode gateway headers and MinerU cloud requests.",
+        "Hybrid search keeps earlier scores and results stable when you request more matches.",
+        "Lint and Review open the affected files and distinguish manual edits from automatic fixes. Linux can minimize the window without a tray.",
+      ],
+      zh: [
+        "修复网关中文响应头引起的连接错误，以及 MinerU 云端请求的来源头兼容问题。",
+        "混合搜索增加返回数量时，已有结果的顺序和分数保持稳定。",
+        "检查与审阅可打开受影响的原文，区分人工审阅和自动修复。Linux 缺少托盘支持时可最小化窗口。",
+      ],
+    },
+  },
+  {
     version: "0.9.6",
     date: "2026-12-30",
     highlights: {
