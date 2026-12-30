@@ -10,7 +10,12 @@ function gh(...args) {
 }
 const sha = execFileSync('git', ['rev-parse', '--verify', 'refs/tags/' + tag + '^{commit}'],
   { cwd: root, encoding: 'utf8' }).trim()
+function checkHead() {
+  const head = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+  if (head !== sha) throw Error('Release tag differs from HEAD. Skipping push or cleanup.')
+}
 if (process.argv.includes('--push')) {
+  checkHead()
   execFileSync('git', ['push', 'origin', 'refs/tags/' + tag], { cwd: root, stdio: 'inherit' })
 }
 console.log('Waiting for Build & Release', tag, sha)
@@ -33,5 +38,6 @@ const release = JSON.parse(gh('release', 'view', tag, '--json', 'isDraft,isPrere
 if (release.isDraft || release.isPrerelease || !release.assets.some(a => a.name === 'latest.json' && a.size > 0)) {
   throw Error('Stable release or updater manifest missing')
 }
+checkHead()
 console.log(tag, 'published. Cleaning local build caches.')
 clean()

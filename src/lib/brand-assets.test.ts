@@ -59,6 +59,6 @@ describe("brand assets", () => {
       expect(input).toMatch(/\.svg$/)
       expect(readAsset(`src/assets/brand/${input}`).length).toBeGreaterThan(0)
     }
-    expect(manifest.bg_color).toBe("#102F33")
+    expect(manifest.bg_color).toBe("#17264D")
   })
 })

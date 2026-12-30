@@ -2,39 +2,39 @@
   <defs>
     <linearGradient id="ice" gradientUnits="userSpaceOnUse" x1="202" y1="285" x2="386" y2="735">
       <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset=".21" stop-color="#DFFFFB"/>
-      <stop offset=".49" stop-color="#87DBE8"/>
-      <stop offset=".72" stop-color="#DEFDFD"/>
+      <stop offset=".21" stop-color="#EAF5FF"/>
+      <stop offset=".49" stop-color="#A5CCFF"/>
+      <stop offset=".72" stop-color="#E5F1FF"/>
       <stop offset=".94" stop-color="#FFFFFF"/>
-      <stop offset="1" stop-color="#A2EDEC"/>
+      <stop offset="1" stop-color="#C2DBFF"/>
     </linearGradient>
     <linearGradient id="pearl" gradientUnits="userSpaceOnUse" x1="353" y1="484" x2="501" y2="592">
-      <stop offset="0" stop-color="#5DBDCE"/>
-      <stop offset=".28" stop-color="#B6F6F5"/>
+      <stop offset="0" stop-color="#7AA9EF"/>
+      <stop offset=".28" stop-color="#D6E8FF"/>
       <stop offset=".57" stop-color="#FFFFFF"/>
-      <stop offset=".83" stop-color="#E7FFFD"/>
-      <stop offset="1" stop-color="#8AD2DB"/>
+      <stop offset=".83" stop-color="#E7F1FF"/>
+      <stop offset="1" stop-color="#A2B9EC"/>
     </linearGradient>
     <linearGradient id="fold" gradientUnits="userSpaceOnUse" x1="506" y1="453" x2="675" y2="681">
-      <stop offset="0" stop-color="#B0FFF3"/>
-      <stop offset=".34" stop-color="#45EACF"/>
-      <stop offset=".68" stop-color="#0EA8B2"/>
-      <stop offset="1" stop-color="#086B85"/>
+      <stop offset="0" stop-color="#C9DCFF"/>
+      <stop offset=".34" stop-color="#85B6FF"/>
+      <stop offset=".68" stop-color="#596FDB"/>
+      <stop offset="1" stop-color="#434998"/>
     </linearGradient>
-    <linearGradient id="jade" gradientUnits="userSpaceOnUse" x1="667" y1="320" x2="797" y2="707">
-      <stop offset="0" stop-color="#EEFFFA"/>
-      <stop offset=".22" stop-color="#87FFE1"/>
-      <stop offset=".45" stop-color="#18E2CB"/>
-      <stop offset=".68" stop-color="#19B0CB"/>
-      <stop offset=".88" stop-color="#5EF9E9"/>
-      <stop offset="1" stop-color="#DBFFFA"/>
+    <linearGradient id="azure" gradientUnits="userSpaceOnUse" x1="667" y1="320" x2="797" y2="707">
+      <stop offset="0" stop-color="#F0F5FF"/>
+      <stop offset=".22" stop-color="#B9DCFF"/>
+      <stop offset=".45" stop-color="#7099FF"/>
+      <stop offset=".68" stop-color="#6375EC"/>
+      <stop offset=".88" stop-color="#A7BBFF"/>
+      <stop offset="1" stop-color="#E8EDFF"/>
     </linearGradient>
     <linearGradient id="edge" gradientUnits="userSpaceOnUse" x1="276" y1="275" x2="724" y2="728">
       <stop offset="0" stop-color="#FFFFFF"/>
-      <stop offset=".22" stop-color="#C2FAFF" stop-opacity=".5"/>
+      <stop offset=".22" stop-color="#D8F0FF" stop-opacity=".5"/>
       <stop offset=".45" stop-color="#FFFFFF"/>
-      <stop offset=".68" stop-color="#98FFE9" stop-opacity=".4"/>
-      <stop offset=".9" stop-color="#BEFFFE"/>
+      <stop offset=".68" stop-color="#C3D6FF" stop-opacity=".4"/>
+      <stop offset=".9" stop-color="#D4EBFF"/>
       <stop offset="1" stop-color="#FFFFFF"/>
     </linearGradient>
     <linearGradient id="reflection" gradientUnits="userSpaceOnUse" x1="508" y1="340" x2="555" y2="588">
@@ -47,12 +47,12 @@
     <rect x="186" y="250" width="652" height="520" fill="url(#ice)"/>
     <path d="M382 544 L512 366 V584 L378 770 L273 720 Z" fill="url(#pearl)"/>
     <path d="M512 366 L642 544 L752 720 L644 775 L512 584 Z" fill="url(#fold)"/>
-    <path d="M642 544 L694 300 L844 236 L753 720 L640 768 Z" fill="url(#jade)"/>
-    <path d="M382 544 L378 770 L273 720 Z" fill="#287999" opacity=".23"/>
-    <path d="M642 544 L640 768 L750 715 Z" fill="#074C75" opacity=".21"/>
-    <path d="M196 259 L292 699 L380 759 L272 715 Z M828 259 L732 699 L640 759 L752 715 Z" fill="#EAFFFF" opacity=".52"/>
+    <path d="M642 544 L694 300 L844 236 L753 720 L640 768 Z" fill="url(#azure)"/>
+    <path d="M382 544 L378 770 L273 720 Z" fill="#4566A9" opacity=".23"/>
+    <path d="M642 544 L640 768 L750 715 Z" fill="#343F85" opacity=".21"/>
+    <path d="M196 259 L292 699 L380 759 L272 715 Z M828 259 L732 699 L640 759 L752 715 Z" fill="#EAF3FF" opacity=".52"/>
     <path d="M200 268 L314 319 L382 544 L332 302 Z M824 268 L710 319 L642 544 L692 302 Z" fill="#FFFFFF" opacity=".65"/>
-    <path d="M378 759 L512 561 L640 759 L512 584 Z" fill="#E0FFFF" opacity=".52"/>
+    <path d="M378 759 L512 561 L640 759 L512 584 Z" fill="#E2EFFF" opacity=".52"/>
     <path d="M382 544 L512 374 L642 544 L512 395 Z" fill="white" opacity=".76"/>
     <path d="M378 757 L382 544 L276 713 M640 757 L642 544 L748 713 M512 377 V584" fill="none" stroke="url(#edge)" stroke-width="3"/>
     <path d="M180 242 H850 V355 C655 565 422 410 204 593 Z" fill="url(#reflection)" opacity=".65"/>

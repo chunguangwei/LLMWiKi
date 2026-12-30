@@ -1,6 +1,6 @@
 {
   "default": "llm-wiki-icon.svg",
-  "bg_color": "#102F33",
+  "bg_color": "#17264D",
   "android_fg": "llm-wiki-mark.svg",
   "android_fg_scale": 85,
   "android_monochrome": "llm-wiki-monochrome.svg"

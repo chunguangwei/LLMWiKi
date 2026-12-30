@@ -616,8 +616,8 @@ export function ChatInput({
         data-drop-active={nativeDragging || browserDragging || undefined}
       >
         {(nativeDragging || browserDragging) && (
-          <div role="status" data-testid="chat-image-drop-overlay" className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-emerald-500/60 bg-background/95 p-4 text-center">
-            <ImagePlus className="h-6 w-6 text-emerald-600 dark:text-emerald-400" />
+          <div role="status" data-testid="chat-image-drop-overlay" className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-primary/60 bg-background/95 p-4 text-center">
+            <ImagePlus className="h-6 w-6 text-primary" />
             <p className="max-w-xs text-xs font-medium leading-relaxed">{t("chat.dropImages")}</p>
           </div>
         )}
@@ -672,15 +672,15 @@ export function ChatInput({
           {selectedSkillOptions.map((skill) => (
             <span
               key={skill.id}
-              className="group mt-1 inline-flex h-7 max-w-[16rem] items-center gap-1.5 rounded-md border border-emerald-500/30 bg-emerald-500/10 px-2 text-xs font-medium text-emerald-700 shadow-sm dark:text-emerald-300"
+              className="group mt-1 inline-flex h-7 max-w-[16rem] items-center gap-1.5 rounded-md border border-primary/30 bg-primary/10 px-2 text-xs font-medium text-primary shadow-sm"
               title={`${skill.name} · ${skillSourceLabel(skill.source)}`}
             >
-              <Sparkles className="h-3 w-3 shrink-0 text-emerald-500" />
+              <Sparkles className="h-3 w-3 shrink-0 text-primary" />
               <span className="truncate">/{skill.name}</span>
               <button
                 type="button"
                 onClick={() => removeSelectedSkill(skill.id)}
-                className="rounded p-0.5 text-emerald-700/60 opacity-70 transition hover:bg-emerald-500/15 hover:text-emerald-700 group-hover:opacity-100 dark:text-emerald-300/70 dark:hover:text-emerald-300"
+                className="rounded p-0.5 text-primary/60 opacity-70 transition hover:bg-primary/15 hover:text-primary group-hover:opacity-100"
                 title={t("chat.removeSkill", { name: skill.name })}
               >
                 <X className="h-3 w-3" />
@@ -723,7 +723,7 @@ export function ChatInput({
                       active ? "bg-accent text-foreground" : "hover:bg-accent/60"
                     }`}
                   >
-                    <Sparkles className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${selected ? "text-emerald-500" : "text-muted-foreground"}`} />
+                    <Sparkles className={`mt-0.5 h-3.5 w-3.5 shrink-0 ${selected ? "text-primary" : "text-muted-foreground"}`} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate font-medium">{skill.name}</span>
                       <span className="block truncate text-muted-foreground">
@@ -797,7 +797,7 @@ export function ChatInput({
               {t("chat.useWebSearch")}
               <span
                 className={`ml-0.5 h-1.5 w-1.5 rounded-full ${
-                  useWebSearch ? "bg-emerald-500" : "bg-muted-foreground/30"
+                  useWebSearch ? "bg-primary" : "bg-muted-foreground/30"
                 }`}
               />
             </button>
@@ -819,7 +819,7 @@ export function ChatInput({
                     {t("chat.useAnyTxtSearch")}
                     <span
                       className={`ml-0.5 h-1.5 w-1.5 rounded-full ${
-                        useAnyTxtSearch ? "bg-emerald-500" : "bg-muted-foreground/30"
+                        useAnyTxtSearch ? "bg-primary" : "bg-muted-foreground/30"
                       }`}
                     />
                   </button>
@@ -843,7 +843,7 @@ export function ChatInput({
                 <Sparkles className="h-3.5 w-3.5" />
                 {t("chat.skills")}
                 {selectedSkills.length > 0 && (
-                  <span className="ml-0.5 rounded bg-emerald-500/15 px-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400">
+                  <span className="ml-0.5 rounded bg-primary/15 px-1 text-[10px] font-semibold text-primary">
                     {selectedSkills.length}
                   </span>
                 )}
@@ -872,7 +872,7 @@ export function ChatInput({
                         >
                           <span
                             className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${
-                              active ? "bg-emerald-500" : "bg-muted-foreground/30"
+                              active ? "bg-primary" : "bg-muted-foreground/30"
                             }`}
                           />
                           <span className="min-w-0 flex-1">

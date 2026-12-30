@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — one-click web page capture with auto-ingest into knowledge base
 - **Local HTTP API + MCP Server + AI Agent Skill** — built-in `127.0.0.1:19828` JSON API and bundled MCP server for hybrid search, file read, graph traversal, and source rescan; ready-made [agent skill](https://github.com/nashsu/llm_wiki_skill) installs into Claude Code / Codex with one command (`npx skills add …`)
 
+## v0.9.6 · A cooler blue workspace
+
+The glass W icon, navigation, keyboard focus and chat tools now share a blue palette across light and dark themes. The browser clipper follows the same design. [v0.9.6](docs/release-0.9.6.md)
+
 ## v0.9.5 · Workspace and source reliability
 
 The welcome screen flags missing folders and keeps update progress visible when opening a project. Settings adapt to narrow windows. Clearing search or switching projects discards late results and previews. Ingest preserves quoted source filenames containing brackets. [v0.9.5](docs/release-0.9.5.md)

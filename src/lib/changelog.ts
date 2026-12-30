@@ -56,6 +56,20 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.6",
+    date: "2026-12-30",
+    highlights: {
+      en: [
+        "A new glass icon gives the folded Wiki pages an ice-blue and indigo finish across the app and browser clipper.",
+        "Both themes now use softer blue accents for navigation, buttons, links, keyboard focus and chat tools.",
+      ],
+      zh: [
+        "折页 W 图标采用冰白与雾蓝玻璃质感，桌面应用和浏览器剪藏扩展同步更新。",
+        "浅色和深色主题统一使用柔和蓝调，覆盖导航、按钮、链接、键盘焦点和聊天工具。",
+      ],
+    },
+  },
+  {
     version: "0.9.5",
     date: "2026-12-30",
     highlights: {

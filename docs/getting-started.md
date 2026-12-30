@@ -182,6 +182,8 @@ my-wiki-project/                 # 用户自取名，可放云盘
 | `npm run test:llm` | 单元测试（调真实 LLM，需 key） | 无产物 |
 | `npm run tauri build` | 生产构建 + 打包 | 见下表 |
 
+打包成功后会保留安装包并清理本机编译缓存。详见[清理范围](release-and-update.md#构建后自动清理本机缓存)。
+
 **`npm run tauri build` 产物明细**（首次约 8–15 分钟）：
 
 | 平台 | 可执行文件 | 安装包 |
