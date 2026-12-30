@@ -68,7 +68,7 @@ git push origin main
 
 # 4. 打 tag 触发 CI（tag 名必须是 v<版本>）
 git tag v0.7.0
-git push origin v0.7.0
+npm run release:publish
 ```
 
 > ⚠️ **版本号没同步 = 自动更新失效**：`latest.json` 取的是 `tauri.conf.json` 的 version；只要它没比已安装版本高，客户端就检测不到更新（见 §3.1）。`Cargo.lock` 不同步则会在 CI 构建时被改动、留下脏 diff。所以各处务必一致、且严格大于上一版。
@@ -81,6 +81,13 @@ GitHub Actions（`.github/workflows/build.yml`）随后自动：
 > release 创建特意走 `gh` 而非 tauri-action 内建路径：后者的 create-a-release 调用在本仓库会 403「Resource not accessible by integration」（2026-11-12 起），plain `gh api` 不受影响。
 
 各台已安装的 app 在下次启动（或手动「检查更新」）时发现新版，一键就地更新。
+
+### 构建后自动清理本机缓存
+
+- 本地执行 `npm run tauri build` 打包成功后自动清理。开发、调试、仅编译（`--no-bundle`）和失败的构建会保留缓存。单独运行 `npm run build` 或 `npm run build:desktop` 会保留前端产物供预览或打包。
+- GitHub 发版时，创建与 package.json 版本一致的本地标签后，使用 `npm run release:publish` 推送标签并保持终端运行。脚本通过已登录的 GitHub CLI 等待对应提交的工作流成功，确认正式版及非空的 latest.json 后清理本机。直接推送标签只触发远程构建。若已推送或等待中断，运行 `npm run release:watch` 恢复检查，无需再次推送。
+- 清理范围包括默认 src-tauri/target 下 debug、release 及跨平台目标中的 deps、build、incremental、.fingerprint，以及前端 dist 和两个 TypeScript 增量文件。保留 bundle、签名、独立可执行文件、MCP 资源和依赖。下次 Rust 编译耗时会增加。
+- 请避免同时在同一工作区构建或调试。确认没有构建在运行后，可用 `npm run clean:build` 手动清理。
 
 ### 2.1 看 CI 进度
 

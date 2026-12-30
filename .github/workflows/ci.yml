@@ -49,6 +49,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Check post-build cleanup
+        run: node --test scripts/check-build-cleanup.mjs
+
       - name: Check frontend build
         run: npm run build
 

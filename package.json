@@ -20,7 +20,10 @@
     "test:llm": "vitest run real-llm --no-file-parallelism --reporter=verbose",
     "mcp:build": "npm --prefix mcp-server run build",
     "mcp:test": "npm --prefix mcp-server test",
-    "tauri": "tauri"
+    "tauri": "node scripts/tauri.mjs",
+    "release:publish": "node scripts/release-watch.mjs --push",
+    "release:watch": "node scripts/release-watch.mjs",
+    "clean:build": "node --input-type=module -e \"import { clean } from './scripts/build-cleanup.mjs'; clean()\""
   },
   "dependencies": {
     "@base-ui/react": "^1.3.0",
