@@ -13,3 +13,8 @@
 ## 验证
 
 本地干净安装、桌面前端构建、2,899 项前端模拟测试、25 项 MCP 测试及 1 项清理测试通过。模型与向量服务使用模拟响应，未调用真实模型。
+
+- 北京时间 2026-12-31 01:59 正式发布，标签对应提交 `7030521`。[三平台 CI](https://github.com/chunguangwei/LLMWiKi/actions/runs/52777406238) 全部通过。macOS、Linux 各通过 494 项 Rust 测试，Windows 通过 476 项，各忽略 2 项，零失败。
+- [发布工作流](https://github.com/chunguangwei/LLMWiKi/actions/runs/52784114795) 的 7 个任务全部通过。macOS 运行器容量不足，CI 重试 2 次，打包重试 3 次。macOS Apple Silicon、Windows x64、Linux x64 和 ARM64 安装包及浏览器扩展已公开，共 21 个非空附件。
+- 公开更新清单返回 0.9.9，13 个更新条目均指向正式附件，签名字段与 9 份签名文件一致。清单、签名文件和扩展 ZIP 的 SHA-256 均与 GitHub 记录一致。扩展版本、图标、后台脚本、弹窗及 ZIP 完整性已核对。未逐个平台安装或独立验签桌面安装包。
+- 发布后自动清理本机 dist 目录和两个 TypeScript 增量文件，保留运行依赖。
