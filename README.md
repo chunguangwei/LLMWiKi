@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — one-click web page capture with auto-ingest into knowledge base
 - **Local HTTP API + MCP Server + AI Agent Skill** — built-in `127.0.0.1:19828` JSON API and bundled MCP server for hybrid search, file read, graph traversal, and source rescan; ready-made [agent skill](https://github.com/nashsu/llm_wiki_skill) installs into Claude Code / Codex with one command (`npx skills add …`)
 
+## v0.9.5 · Workspace and source reliability
+
+The welcome screen flags missing folders and keeps update progress visible when opening a project. Settings adapt to narrow windows. Clearing search or switching projects discards late results and previews. Ingest preserves quoted source filenames containing brackets. [v0.9.5](docs/release-0.9.5.md)
+
 ## v0.9.4: bounded JEV work and release reliability
 
 Windows file history now handles mixed path separators while preserving existing snapshots and restore IDs. JEV batches cancel queued/active client tasks on timeout or caller cancellation; recovery leases cover the entire batch budget. MCP networking dependencies receive security patches. See the [documentation index](docs/README.md), [development guide](docs/development.md) and [release verification](docs/release-0.9.4.md).

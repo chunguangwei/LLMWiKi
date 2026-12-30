@@ -17,7 +17,7 @@ import { installMarkdownSaveExitHandler } from "@/lib/markdown-save-exit"
 import { startClipWatcher } from "@/lib/clip-watcher"
 import { DEFAULT_SOURCE_WATCH_CONFIG } from "@/lib/source-watch-config"
 import { useGlobalShortcut } from "@/hooks/use-global-shortcut"
-import { AppLayout } from "@/components/layout/app-layout"
+import { AppLayout, AppShell } from "@/components/layout/app-layout"
 import { WelcomeScreen } from "@/components/project/welcome-screen"
 import { CreateProjectDialog } from "@/components/project/create-project-dialog"
 import type { WikiProject } from "@/types/wiki"
@@ -814,7 +814,7 @@ function App() {
     const selected = await open({
       directory: true,
       multiple: false,
-      title: "Open Wiki Project",
+      title: i18n.t("welcome.openProject"),
     })
     if (!selected) return
     try {
@@ -865,37 +865,28 @@ function App() {
   if (loading) {
     return (
       <div className="flex h-full items-center justify-center bg-background text-muted-foreground">
-        Loading...
+        {i18n.t("common.loading")}
       </div>
     )
   }
 
-  if (!project) {
-    return (
-      <>
+  return (
+    <AppShell>
+      {project ? (
+        <AppLayout onSwitchProject={handleSwitchProject} />
+      ) : (
         <WelcomeScreen
           onCreateProject={() => setShowCreateDialog(true)}
           onOpenProject={handleOpenProject}
           onSelectProject={handleSelectRecent}
         />
-        <CreateProjectDialog
-          open={showCreateDialog}
-          onOpenChange={setShowCreateDialog}
-          onCreated={handleProjectOpened}
-        />
-      </>
-    )
-  }
-
-  return (
-    <>
-      <AppLayout onSwitchProject={handleSwitchProject} />
+      )}
       <CreateProjectDialog
         open={showCreateDialog}
         onOpenChange={setShowCreateDialog}
         onCreated={handleProjectOpened}
       />
-    </>
+    </AppShell>
   )
 }
 

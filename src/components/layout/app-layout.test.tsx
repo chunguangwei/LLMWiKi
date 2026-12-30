@@ -3,7 +3,7 @@
 import { act, type PropsWithChildren } from "react"
 import { createRoot, type Root } from "react-dom/client"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { AppLayout } from "./app-layout"
+import { AppLayout, AppShell } from "./app-layout"
 
 const mocks = vi.hoisted(() => ({
   activityIdle: false,
@@ -135,7 +135,7 @@ describe("AppLayout", () => {
 
   async function renderLayout(onSwitchProject = vi.fn()) {
     await act(async () => {
-      root.render(<AppLayout onSwitchProject={onSwitchProject} />)
+      root.render(<AppShell><AppLayout onSwitchProject={onSwitchProject} /></AppShell>)
     })
     return onSwitchProject
   }
@@ -197,6 +197,14 @@ describe("AppLayout", () => {
     vi.useRealTimers()
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it("keeps the updater mounted while switching between welcome and workspace", async () => {
+    await renderLayout()
+    const banner = container.querySelector("#update-banner")
+    expect(banner).not.toBeNull()
+    await act(async () => root.render(<AppShell><main>Welcome</main></AppShell>))
+    expect(container.querySelector("#update-banner")).toBe(banner)
   })
 
   it("uses constrained accessible panels and preserves workspace chrome", async () => {

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import {
   Bot,
   Binary,
@@ -278,6 +278,9 @@ export function SettingsView() {
   const updateAvailable = useUpdateStore((s) => hasAvailableUpdate(s))
 
   const [active, setActive] = useState<CategoryId>("llm")
+  const [saving, setSaving] = useState(false)
+  const savingRef = useRef(false)
+  const contentRef = useRef<HTMLDivElement>(null)
   const [saved, setSaved] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
   const [currentTheme, setCurrentTheme] = useState<AppTheme>("system")
@@ -395,13 +398,22 @@ export function SettingsView() {
   ])
 
   const setDraft: DraftSetter = useCallback((key, value) => {
+    setSaved(false)
     setSaveError(null)
     setDraftState((prev) => ({ ...prev, [key]: value }))
   }, [])
 
   useEffect(() => {
+    if (contentRef.current) contentRef.current.scrollTop = 0
+    setSaved(false)
     setSaveError(null)
   }, [active])
+
+  useEffect(() => {
+    if (!saved) return
+    const timer = window.setTimeout(() => setSaved(false), 2000)
+    return () => window.clearTimeout(timer)
+  }, [saved])
 
   const handleSave = useCallback(async () => {
     setSaveError(null)
@@ -646,7 +658,6 @@ export function SettingsView() {
       await saveZoomLevel(draft.zoomLevel)
 
       setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       console.error("[settings] failed to save settings:", err)
@@ -735,6 +746,21 @@ export function SettingsView() {
     currentTheme,
   ])
 
+  async function saveOnce() {
+    if (savingRef.current) return
+    savingRef.current = true
+    setSaving(true)
+    setSaved(false)
+    try {
+      await handleSave()
+    } catch (error) {
+      setSaveError(String(error))
+    } finally {
+      savingRef.current = false
+      setSaving(false)
+    }
+  }
+
   const body = useMemo(() => {
     switch (active) {
       case "general":
@@ -788,14 +814,23 @@ export function SettingsView() {
   }, [active, draft, setDraft])
 
   return (
-    <div className="flex h-full overflow-hidden">
+    <div className="flex h-full min-w-0 flex-col overflow-hidden min-[760px]:flex-row">
       {/* Sidebar — category nav. Matches the IconSidebar's pill-on-accent
           pattern so the two navigational surfaces feel like one app. */}
-      <aside className="flex w-56 shrink-0 flex-col border-r bg-muted/30">
-        <div className="px-4 pb-2 pt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <aside className="flex min-h-0 shrink-0 flex-col border-b bg-muted/30 min-[760px]:w-52 min-[760px]:border-r min-[760px]:border-b-0">
+        <div className="hidden px-4 pb-2 pt-4 min-[760px]:block text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
           {t("settings.title")}
         </div>
-        <nav className="flex-1 overflow-y-auto px-2 pb-3">
+        <select aria-label={t("settings.title")} value={active} disabled={saving}
+          className="m-2 min-w-0 rounded-lg border bg-background px-3 py-2 text-sm min-[760px]:hidden"
+          onChange={(event) => setActive(event.target.value as CategoryId)}>
+          {CATEGORIES.map((c) => (
+            <option key={c.id} value={c.id}>
+              {t(c.labelKey)}{c.id === "about" && updateAvailable ? t("nav.updateAvailableSuffix") : ""}
+            </option>
+          ))}
+        </select>
+        <nav aria-label={t("settings.title")} className="hidden flex-1 overflow-y-auto p-2 min-[760px]:block">
           {CATEGORIES.map((c) => {
             const Icon = c.icon
             const isActive = c.id === active
@@ -811,17 +846,19 @@ export function SettingsView() {
               <button
                 key={c.id}
                 type="button"
+                disabled={saving}
                 onClick={() => setActive(c.id)}
+                title={t(c.labelKey)}
                 aria-current={isActive ? "page" : undefined}
-                className={`group mb-0.5 flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors ${
+                className={`group mb-0.5 flex min-h-9 shrink-0 items-center min-[760px]:w-full gap-2.5 rounded-md px-2.5 py-1.5 text-sm transition-colors ${
                   isActive
-                    ? "bg-foreground/[0.08] font-medium text-foreground ring-1 ring-border/70"
+                    ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground"
                     : "text-muted-foreground hover:bg-accent/50 hover:text-accent-foreground"
                 }`}
               >
                 <Icon
                   className={`h-4 w-4 shrink-0 transition-colors ${
-                    isActive ? "text-primary" : "text-muted-foreground/80 group-hover:text-accent-foreground"
+                    isActive ? "text-sidebar-primary" : "text-muted-foreground/80 group-hover:text-accent-foreground"
                   }`}
                 />
                 <span className="truncate">{t(c.labelKey)}</span>
@@ -839,9 +876,9 @@ export function SettingsView() {
       </aside>
 
       {/* Content */}
-      <div className="flex flex-1 flex-col overflow-hidden">
-        <div className="flex-1 overflow-y-auto px-8 py-6">
-          <div className="mx-auto max-w-2xl">{body}</div>
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+        <div ref={contentRef} className="min-h-0 flex-1 overflow-y-auto px-4 py-5 lg:px-8 lg:py-6">
+          <div className="mx-auto max-w-2xl" inert={saving}>{body}</div>
         </div>
 
         {/* Global Save bar hidden for sections that persist inline or
@@ -852,17 +889,17 @@ export function SettingsView() {
           active !== "llm" &&
           active !== "user-manual" &&
           active !== "storage-location" && (
-          <div className="shrink-0 border-t bg-background/80 backdrop-blur px-8 py-3">
+          <div className="shrink-0 border-t bg-background/80 backdrop-blur px-4 py-3 lg:px-8">
             <div className="mx-auto flex max-w-2xl items-center justify-between gap-4">
-              <p className={`text-xs ${saveError ? "text-destructive" : "text-muted-foreground"}`}>
+              <p role={saveError ? "alert" : "status"} className={`text-xs ${saveError ? "text-destructive" : "text-muted-foreground"}`}>
                 {saveError
                   ? t("settings.saveFailed")
                   : saved
                     ? t("settings.savedTick")
                     : t("settings.changeHint")}
               </p>
-              <Button onClick={handleSave}>
-                {saved ? t("settings.saved") : t("settings.save")}
+              <Button onClick={saveOnce} disabled={saving} aria-busy={saving}>
+                {saving ? t("settings.savingNow") : saved ? t("settings.saved") : t("settings.save")}
               </Button>
             </div>
           </div>

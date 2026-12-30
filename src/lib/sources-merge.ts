@@ -54,50 +54,37 @@ export function parseFrontmatterArray(content: string, fieldName: string): strin
     return out
   }
 
-  const inlineRe = new RegExp(`^${escapedName}:\\s*\\[([^\\]]*)\\]`, "m")
-  const inline = fm.match(inlineRe)
-  if (!inline) return []
-  const body = inline[1].trim()
-  if (body === "") return []
-  return splitInlineArray(body)
+  return matchInlineArray(fm, escapedName)?.values ?? []
 }
 
-function splitInlineArray(body: string): string[] {
-  const out: string[] = []
-  let current = ""
-  let quote: "\"" | "'" | null = null
-  let escaped = false
-
-  for (const ch of body) {
-    if (escaped) {
-      current += ch
-      escaped = false
-      continue
-    }
-    if (quote === "\"" && ch === "\\") {
-      escaped = true
-      continue
-    }
-    if ((ch === "\"" || ch === "'") && quote === null) {
+// Read and rewrite exactly the same span. A closing bracket in a quoted
+// filename is data, and a trailing YAML comment belongs outside the span.
+function matchInlineArray(fm: string, escapedName: string) {
+  const start = new RegExp(String.raw`^${escapedName}:[ \t]*\[`, "m").exec(fm)
+  if (!start) return null
+  const values: string[] = []
+  let value = ""
+  let quote = ""
+  for (let i = start.index + start[0].length; i < fm.length; i++) {
+    const ch = fm[i]
+    if (quote) {
+      if (quote === '"' && ch === "\\") value += fm[++i] ?? ""
+      else if (quote === "'" && ch === "'" && fm[i + 1] === "'") {
+        value += "'"
+        i++
+      } else if (ch === quote) quote = ""
+      else value += ch
+    } else if (ch === "]" || ch === ",") {
+      if (value.trim()) values.push(value.trim())
+      if (ch === "]") return { index: start.index, end: i + 1, values }
+      value = ""
+    } else if ((ch === '"' || ch === "'") && !value.trim()) {
       quote = ch
-      continue
+    } else {
+      value += ch
     }
-    if (quote === ch) {
-      quote = null
-      continue
-    }
-    if (ch === "," && quote === null) {
-      const value = current.trim()
-      if (value) out.push(value)
-      current = ""
-      continue
-    }
-    current += ch
   }
-
-  const value = current.trim()
-  if (value) out.push(value)
-  return out
+  return null
 }
 
 /**
@@ -126,9 +113,9 @@ export function writeFrontmatterArray(
   const newLine = `${fieldName}: [${serialized}]`
 
   // Replace inline form in place — preserves field ordering.
-  const inlineRe = new RegExp(`^${escapedName}:\\s*\\[[^\\]]*\\]`, "m")
-  if (inlineRe.test(fmBody)) {
-    const rewritten = fmBody.replace(inlineRe, newLine)
+  const inline = matchInlineArray(fmBody, escapedName)
+  if (inline) {
+    const rewritten = fmBody.slice(0, inline.index) + newLine + fmBody.slice(inline.end)
     return `${openDelim}${rewritten}${closeDelim}${content.slice(fmMatch[0].length)}`
   }
 

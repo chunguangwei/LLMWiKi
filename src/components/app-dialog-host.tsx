@@ -37,14 +37,14 @@ export function AppDialogHost() {
         </DialogHeader>
         <DialogFooter>
           {current.kind === "confirm" && (
-            <Button variant="outline" onClick={() => settle(current.id, false)}>
+            <Button variant="outline" autoFocus={destructive} onClick={() => settle(current.id, false)}>
               {current.cancelLabel ?? t("common.cancel")}
             </Button>
           )}
           <Button
             variant={destructive ? "destructive" : "default"}
             onClick={() => settle(current.id, true)}
-            autoFocus
+            autoFocus={!destructive || current.kind === "alert"}
           >
             {current.confirmLabel ?? t("common.ok")}
           </Button>

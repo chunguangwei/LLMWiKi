@@ -93,6 +93,12 @@
   "welcome": {
     "newProject": "新建项目",
     "openProject": "打开项目",
+    "refresh": "刷新最近项目",
+    "loadFailed": "无法读取最近项目，请刷新重试。",
+    "missing": "未找到文件夹，重新连接后请刷新",
+    "remove": "从最近项目中移除「{{name}}」",
+    "forget": "移除「{{name}}」及本地设置？",
+    "forgetDetail": "未找到 {{path}}。移除会清除该位置的计划导入和关联项目设置，不会删除磁盘文件。如果磁盘暂时离线，请取消并重新连接。",
     "recentProjects": "最近项目"
   },
   "sidebar": {
@@ -583,6 +589,7 @@
     "actionFailed": "操作失败，该条目仍保持待处理，可以重试：{{error}}"
   },
   "settings": {
+    "savingNow": "正在保存…",
     "title": "设置",
     "llmProvider": "LLM 提供商",
     "provider": "提供商",

@@ -35,6 +35,7 @@ export function SearchView() {
   const previousView = useWikiStore((s) => s.previousView)
   const inputRef = useRef<HTMLInputElement>(null)
   const latestRequestId = useRef(0)
+  const previewRequest = useRef(0)
   const projectPath = project?.path ?? null
 
   const [query, setQuery] = useState("")
@@ -59,11 +60,13 @@ export function SearchView() {
 
   const doSearch = useCallback(
     async (q: string) => {
+      previewRequest.current++
       const requestId = ++latestRequestId.current
       setSubmittedQuery(q)
       setSearchError(false)
       if (!project || !q.trim()) {
         setResults([])
+        setHasSearched(false)
         setSearching(false)
         return
       }
@@ -87,6 +90,9 @@ export function SearchView() {
 
   useEffect(() => {
     latestRequestId.current += 1
+    setQuery("")
+    setLightbox(null)
+    setShowSupportingImages(false)
     setResults([])
     setSearching(false)
     setHasSearched(false)
@@ -94,8 +100,9 @@ export function SearchView() {
     setSearchError(false)
     return () => {
       latestRequestId.current += 1
+      previewRequest.current++
     }
-  }, [projectPath])
+  }, [projectPath, project?.id])
 
   // Flatten + dedupe images across results. Two results referencing
   // the same image (e.g. the source-summary AND a concept page that
@@ -176,10 +183,17 @@ export function SearchView() {
     return () => document.removeEventListener("keydown", onKey)
   }, [lightbox, goBack])
 
+  function canPreview(request: number) {
+    const current = useWikiStore.getState()
+    return request === previewRequest.current && current.activeView === "search"
+      && !!project && current.project?.id === project.id && current.project.path === project.path
+  }
+
   async function handleOpen(path: string) {
+    const request = ++previewRequest.current
     try {
       const content = await readFile(path)
-      openFileInPreview(path, content)
+      if (canPreview(request)) openFileInPreview(path, content)
     } catch (err) {
       console.error("Failed to open search result:", err)
     }
@@ -214,6 +228,7 @@ export function SearchView() {
    * open the wiki page so SOMETHING happens.
    */
   async function handleJumpFromLightbox(hit: ImageHit) {
+    const request = ++previewRequest.current
     const projectPath = project?.path
     let openPath = hit.sourcePath
     let scrollTarget = hit.url
@@ -221,6 +236,7 @@ export function SearchView() {
     if (projectPath) {
       const pp = normalizePath(projectPath)
       const rawPath = await findRawSourceForImage(hit.url, pp)
+      if (!canPreview(request)) return
       if (rawPath) {
         console.log(`[search:jump] ${hit.url} → raw source ${rawPath}`)
         openPath = rawPath
@@ -234,6 +250,7 @@ export function SearchView() {
 
     try {
       const content = await readFile(openPath)
+      if (!canPreview(request)) return
       setPendingScrollImageSrc(scrollTarget)
       openFileInPreview(openPath, content)
       setLightbox(null)
@@ -246,13 +263,17 @@ export function SearchView() {
     <div className="flex h-full flex-col overflow-hidden">
       <div className="shrink-0 border-b px-4 py-3">
         <div className="flex items-center gap-2">
-          <div className="relative flex-1">
+          <div className="relative min-w-0 flex-1">
             <Search className="absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               ref={inputRef}
               type="text"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              aria-label={t("nav.search")}
+              onChange={(e) => {
+                setQuery(e.target.value)
+                if (!e.target.value.trim()) void doSearch("")
+              }}
               onKeyDown={(e) => {
                 if (isImeComposing(e)) return
                 if (e.key === "Enter") doSearch(query)
@@ -270,6 +291,11 @@ export function SearchView() {
               className="w-full rounded-md border bg-background py-2 pl-9 pr-3 text-sm placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
             />
           </div>
+          <button type="button" disabled={!query.trim() || searching && query === submittedQuery}
+            onClick={() => doSearch(query)}
+            className="min-h-9 shrink-0 rounded-lg bg-primary px-3 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
+            {t("nav.search")}
+          </button>
           <button
             type="button"
             onClick={goBack}
@@ -290,7 +316,7 @@ export function SearchView() {
        * inside themselves."
        */}
       {searching ? (
-        <div className="flex-1 p-4 text-center text-sm text-muted-foreground">
+        <div role="status" className="flex-1 break-words p-4 text-center text-sm text-muted-foreground">
           {t("search.searching")}
         </div>
       ) : !hasSearched ? (
@@ -300,7 +326,7 @@ export function SearchView() {
         </div>
       ) : searchError ? (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-4 text-center text-sm text-muted-foreground">
-          <p>{t("search.failed", { defaultValue: "Search failed. Please try again." })}</p>
+          <p role="alert">{t("search.failed", { defaultValue: "Search failed. Please try again." })}</p>
           <button
             type="button"
             onClick={() => doSearch(submittedQuery)}
@@ -310,7 +336,7 @@ export function SearchView() {
           </button>
         </div>
       ) : results.length === 0 ? (
-        <div className="flex-1 p-4 text-center text-sm text-muted-foreground">
+        <div role="status" className="flex-1 break-words p-4 text-center text-sm text-muted-foreground">
           {t("search.noResults")} <span className="font-medium">"{submittedQuery}"</span>
         </div>
       ) : (
@@ -405,7 +431,7 @@ export function SearchView() {
         <Lightbox
           hit={lightbox}
           projectPath={project?.path ?? null}
-          onClose={() => setLightbox(null)}
+          onClose={() => { previewRequest.current++; setLightbox(null) }}
           onJumpToSource={() => handleJumpFromLightbox(lightbox)}
         />
       )}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { type PropsWithChildren, useCallback, useEffect, useRef, useState } from "react"
 import { useWikiStore } from "@/stores/wiki-store"
 import { refreshProjectFileTree } from "@/lib/project-file-tree-refresh"
 import { IconSidebar } from "./icon-sidebar"
@@ -22,6 +22,16 @@ const LEFT_PANEL_COLLAPSED_KEY = "llm-wiki:left-panel-collapsed"
 
 interface AppLayoutProps {
   onSwitchProject: () => void
+}
+
+// Keep the same updater mounted across project and welcome screen transitions.
+export function AppShell({ children }: PropsWithChildren) {
+  return (
+    <div className="flex h-full flex-col bg-background text-foreground">
+      <UpdateBanner />
+      {children}
+    </div>
+  )
 }
 
 export function AppLayout({ onSwitchProject }: AppLayoutProps) {
@@ -75,8 +85,7 @@ export function AppLayout({ onSwitchProject }: AppLayoutProps) {
   }
 
   return (
-    <div className="flex h-full flex-col bg-background text-foreground">
-      <UpdateBanner />
+    <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex min-h-0 flex-1">
         <IconSidebar onSwitchProject={onSwitchProject} />
         <ResizablePanelGroup

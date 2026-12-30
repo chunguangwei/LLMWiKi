@@ -509,3 +509,26 @@ describe("mergeArrayFieldsIntoContent", () => {
     expect(b).toContain("new body")
   })
 })
+
+describe("source identities containing YAML delimiters", () => {
+  it("preserves bracketed filenames, literal replacement tokens and adjacent metadata", async () => {
+    const { parseFrontmatter } = await import("./frontmatter")
+    const name = 'Books/Vol [2], "A" $&.pdf'
+    const page = WRAP('type: source\nsources: [' + JSON.stringify(name) + '] # note [x]\nrelated: ["topic"]')
+    expect(parseSources(page)).toEqual([name])
+    const result = writeSources(page, [name, "b.md"])
+    expect(parseFrontmatter(result).frontmatter).toMatchObject({ type: "source", sources: [name, "b.md"], related: ["topic"] })
+    expect(result).toContain("# note [x]")
+  })
+  it("keeps multiline flow arrays intact across re-ingest", () => {
+    const page = WRAP("sources: [\n  'A [1].pdf',\n  'B.pdf'\n]\ntags: [test]")
+    expect(parseSources(page)).toEqual(["A [1].pdf", "B.pdf"])
+    expect(writeSources(page, ["C.pdf"])).toBe(WRAP('sources: ["C.pdf"]\ntags: [test]'))
+  })
+})
+
+it("keeps apostrophes in plain and YAML single-quoted values without duplicating the field", () => {
+  const page = WRAP("sources: [O'Brien.pdf, 'O''Brien [2].pdf']\ntags: [test]")
+  expect(parseSources(page)).toEqual(["O'Brien.pdf", "O'Brien [2].pdf"])
+  expect(writeSources(page, ["New.pdf"])).toBe(WRAP('sources: ["New.pdf"]\ntags: [test]'))
+})

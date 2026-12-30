@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import "@/i18n"
 import { searchWiki, type SearchResult } from "@/lib/search"
 import { useWikiStore } from "@/stores/wiki-store"
+import { readFile } from "@/commands/fs"
 import { SearchView } from "./search-view"
 
 vi.mock("@/lib/search", async () => {
@@ -111,6 +112,24 @@ function makeResult(title: string, overrides: Partial<SearchResult> = {}): Searc
 }
 
 describe("SearchView", () => {
+  it("does not open a late file preview in a different project", async () => {
+    const pending = deferred<string>()
+    vi.mocked(readFile).mockReturnValueOnce(pending.promise)
+    mockSearchWiki.mockResolvedValueOnce([makeResult("old page")])
+    await renderSearchView()
+    await submitQuery("old")
+    const result = Array.from(container.querySelectorAll("button")).find((b) => b.textContent?.includes("old page"))
+    await act(async () => result!.click())
+    await act(async () => {
+      useWikiStore.setState({ project: { id: "b", name: "B", path: "/b" }, selectedFile: null })
+    })
+    await act(async () => {
+      pending.resolve("private project A content")
+      await pending.promise
+    })
+    expect(useWikiStore.getState().selectedFile).toBeNull()
+  })
+
   it("keeps the newest results when responses resolve out of order", async () => {
     const first = deferred<SearchResult[]>()
     const second = deferred<SearchResult[]>()
@@ -214,6 +233,20 @@ describe("SearchView", () => {
     expect(searchInput().value).toBe("unsubmitted retry draft")
   })
 
+  it("clearing the input cancels pending results and restores the initial state", async () => {
+    const pending = deferred<SearchResult[]>()
+    mockSearchWiki.mockImplementationOnce(() => pending.promise)
+    await renderSearchView()
+    await submitQuery("stale query")
+    await changeQuery("")
+    await act(async () => {
+      pending.resolve([makeResult("stale page")])
+      await pending.promise
+    })
+    expect(container.textContent).toContain("Press Enter to search")
+    expect(container.textContent).not.toContain("stale page")
+  })
+
   it("ignores an old project response after the project changes", async () => {
     const pending = deferred<SearchResult[]>()
     mockSearchWiki.mockImplementationOnce(() => pending.promise)
@@ -226,6 +259,7 @@ describe("SearchView", () => {
       })
     })
     expect(container.textContent).toContain("Press Enter to search")
+    expect(searchInput().value).toBe("")
 
     await act(async () => {
       pending.resolve([makeResult("old project page")])

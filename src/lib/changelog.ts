@@ -56,6 +56,24 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.5",
+    date: "2026-12-30",
+    highlights: {
+      en: [
+        "Refreshed the welcome screen, navigation and keyboard focus. Settings fit narrow windows and prevent duplicate saves.",
+        "Missing project folders can be refreshed or forgotten with confirmation. Moved projects retain their settings.",
+        "Search clears stale results and previews across projects. Update progress stays visible when opening a project.",
+        "Fixed source filenames containing brackets, quotes or replacement tokens corrupting page metadata during ingest.",
+      ],
+      zh: [
+        "优化欢迎页、导航、键盘焦点和明暗主题。设置适配窄窗口，保存时防止重复提交。",
+        "最近项目标记失效文件夹，支持刷新与确认清理，保留已迁移项目的配置。",
+        "清空搜索或切换项目时阻止旧结果和预览回写，进入项目后保留更新进度。",
+        "修复来源文件名含方括号、引号等字符时可能破坏页面元数据的问题。",
+      ],
+    },
+  },
+  {
     version: "0.9.4",
     date: "2026-11-16",
     highlights: {

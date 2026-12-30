@@ -1,6 +1,13 @@
 # LLMWiki 用户使用手册
 
-适用版本：0.6.4（LLMWiKi fork）
+适用版本 0.9.5（LLMWiKi fork）
+
+## 工作区操作
+
+- 最近项目提示文件夹不可用时，先重新连接外置盘或挂载共享目录，再点刷新。移除可用项目只会将其从最近列表移除。移除确认缺失的项目时会询问是否清理本地配置，不删除磁盘文件。已迁移项目的设置会保留。
+- 输入关键词后按 Enter 或点击搜索。清空输入框会清除结果，Esc 返回上个视图。切换项目时不会沿用旧查询。
+- 窄窗口中使用设置顶部的下拉菜单切换分类。保存完成前请等待按钮恢复可用。
+- 更新提示也会在欢迎页显示。打开项目不影响横幅中的下载或重启状态。
 
 本手册面向**正在使用 LLMWiki 的人**。需要安装步骤的从源码构建说明请看 [`getting-started.md`](getting-started.md)。
 
@@ -277,12 +284,7 @@ git config --global core.quotepath false  # 让 Windows git status 正常显示�
 - 点「立即更新」→ 自动下载 + 验签 + 就地替换 → 点「重启以应用」。**配置、API Key 全程不动。**
 - 「手动下载」按钮作兜底。
 
-**怎么发布新版本**（你自己改完代码后，让所有设备能更新）：
-1. 改 `app/package.json` 和 `app/src-tauri/tauri.conf.json` 的 `version`（两处一致）。
-2. `git push origin main`，然后打 tag：`git tag v0.6.4 && git push origin v0.6.4`。
-3. GitHub Actions 自动构建 + 签名 + 出 release。各设备下次启动即可更新。
-> 详细发版步骤 + 必备 GitHub Secret 见 [`features.md §6.3`](features.md#63-发版流程你怎么发布新版本让所有端更新)。
-> ⚠️ 务必备份 `~/.tauri/llmwiki_updater.key` 和 `.password`——私钥丢了就再也签不了新版本。
+维护者请参阅[发布、签名与回退手册](release-and-update.md)。
 
 **配置备份（防丢 Key）**：设置 → 配置备份
 - **导出 / 导入**（换机器用）：设一个口令 → 导出成加密文件 `.llmwiki-config`；新机器输同一口令导入。用 Argon2id + AES-256-GCM 加密，**口令是唯一解钥**。

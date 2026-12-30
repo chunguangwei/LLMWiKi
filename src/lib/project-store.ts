@@ -374,11 +374,36 @@ export async function loadScheduledImportConfig(projectPath: string): Promise<Sc
 }
 
 export async function removeFromRecentProjects(
-  path: string
+  path: string,
+  forgetMissingId?: string,
 ): Promise<void> {
   const store = await getStore()
   const existing = (await store.get<WikiProject[]>(RECENT_PROJECTS_KEY)) ?? []
-  const updated = existing.filter((p) => p.path !== path)
+  const matches = (p: WikiProject) => normalizePath(p.path) === normalizePath(path)
+    && (!forgetMissingId || p.id === forgetMissingId)
+  if (!existing.some(matches)) return
+  const updated = existing.filter((p) => !matches(p))
+  if (forgetMissingId) {
+    const registry = (await store.get<import("./project-identity").ProjectRegistry>("projectRegistry")) ?? {}
+    const record = registry[forgetMissingId]
+    // A moved project retains its UUID. Never erase its settings at the new location.
+    if ((!record || normalizePath(record.path) === normalizePath(path))
+      && !updated.some((p) => p.id === forgetMissingId)) {
+      for (const key of [PROJECT_LLM_OVERRIDES_KEY, PROJECT_OUTPUT_LANGUAGE_KEY,
+        PROJECT_FILE_SYNC_KEY, SOURCE_WATCH_CONFIG_KEY, "projectRegistry"]) {
+        const entries = await store.get<Record<string, unknown>>(key)
+        if (!entries || !Object.prototype.hasOwnProperty.call(entries, forgetMissingId)) continue
+        const next = { ...entries }
+        delete next[forgetMissingId]
+        await store.set(key, next)
+      }
+    }
+    const reused = Object.entries(registry).some(([id, entry]) =>
+      id !== forgetMissingId && normalizePath(entry.path) === normalizePath(path))
+    if (!reused && !updated.some((p) => normalizePath(p.path) === normalizePath(path))) {
+      await store.delete(scheduledImportKey(path))
+    }
+  }
   await store.set(RECENT_PROJECTS_KEY, updated)
   // ALSO clear the last-project pointer if it points at the project
   // we just removed. Without this, App.tsx's startup auto-open
@@ -387,9 +412,10 @@ export async function removeFromRecentProjects(
   // making the delete look like it didn't take. Reported by user
   // as "deleted project comes back after restart."
   const last = await store.get<WikiProject>(LAST_PROJECT_KEY)
-  if (last && last.path === path) {
+  if (last && matches(last)) {
     await store.delete(LAST_PROJECT_KEY)
   }
+  await store.save()
 }
 
 const LANGUAGE_KEY = "language"

@@ -28,10 +28,10 @@ const NAV_ITEMS: { view: NavView; icon: typeof FileText; labelKey: string }[] = 
 ]
 
 function navigationButtonClass(active: boolean): string {
-  return `relative flex h-10 w-10 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring ${
+  return `relative flex h-10 w-10 shrink-0 items-center justify-center rounded-md outline-none transition-colors focus-visible:ring-2 focus-visible:ring-sidebar-ring ${
     active
       ? "bg-sidebar-accent text-sidebar-primary ring-1 ring-inset ring-sidebar-primary/15"
-      : "text-sidebar-foreground/60 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
+      : "text-sidebar-foreground/75 hover:bg-sidebar-accent/60 hover:text-sidebar-foreground"
   }`
 }
 
@@ -81,11 +81,11 @@ export function IconSidebar({ onSwitchProject }: IconSidebarProps) {
 
   return (
     <TooltipProvider delay={300}>
-      <nav aria-label="LLM Wiki" className="flex h-full w-12 flex-col items-center border-r border-sidebar-border bg-sidebar py-2 text-sidebar-foreground">
+      <nav aria-label="LLM Wiki" className="flex h-full w-14 shrink-0 flex-col items-center border-r border-sidebar-border bg-sidebar py-2 text-sidebar-foreground">
         <div className="mb-2 flex items-center justify-center">
           <img src={logoImg} alt="LLM Wiki" className="h-8 w-8 rounded-[22%]" />
         </div>
-        <div className="flex flex-1 flex-col items-center gap-1">
+        <div className="flex min-h-0 w-full flex-1 flex-col items-center gap-1 overflow-y-auto py-1 [scrollbar-width:none]">
           {NAV_ITEMS.map(({ view, icon: Icon, labelKey }) => (
             <Tooltip key={view}>
               <TooltipTrigger
@@ -138,7 +138,7 @@ export function IconSidebar({ onSwitchProject }: IconSidebarProps) {
             <TooltipContent side="right">{t("nav.skills")}</TooltipContent>
           </Tooltip>
         </div>
-        <div className="flex flex-col items-center gap-1 pb-1">
+        <div className="flex shrink-0 flex-col items-center gap-1 border-t border-sidebar-border pt-1">
           <Tooltip>
             <TooltipTrigger aria-label={daemonStatusText} className="flex h-7 w-7 items-center justify-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-sidebar-ring">
               <span

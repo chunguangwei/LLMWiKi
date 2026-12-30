@@ -93,6 +93,12 @@
   "welcome": {
     "newProject": "New Project",
     "openProject": "Open Project",
+    "refresh": "Refresh recent projects",
+    "loadFailed": "Could not load recent projects. Refresh to retry.",
+    "missing": "Folder unavailable. Reconnect and refresh.",
+    "remove": "Remove {{name}} from recent projects",
+    "forget": "Remove {{name}} and its local settings?",
+    "forgetDetail": "Cannot find {{path}}. Removing this entry clears scheduled imports for this path and associated project settings. Files on disk are untouched. Cancel if the drive is temporarily offline.",
     "recentProjects": "Recent Projects"
   },
   "sidebar": {
@@ -583,6 +589,7 @@
     "actionFailed": "The action failed and remains pending. You can retry: {{error}}"
   },
   "settings": {
+    "savingNow": "Saving…",
     "title": "Settings",
     "llmProvider": "LLM Provider",
     "provider": "Provider",

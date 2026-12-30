@@ -51,6 +51,12 @@
   "welcome": {
     "newProject": "Nuovo progetto",
     "openProject": "Apri progetto",
+    "refresh": "Aggiorna progetti recenti",
+    "loadFailed": "Impossibile caricare i progetti. Aggiorna per riprovare.",
+    "missing": "Cartella non disponibile. Ricollega e aggiorna.",
+    "remove": "Rimuovi {{name}} dai recenti",
+    "forget": "Rimuovere {{name}} e le impostazioni locali?",
+    "forgetDetail": "Cartella non trovata ({{path}}). Verranno rimossi le importazioni pianificate e i dati di configurazione associati, senza eliminare file. Annulla se il disco è offline.",
     "recentProjects": "Progetti recenti"
   },
   "sidebar": {
@@ -541,6 +547,7 @@
     "actionFailed": "L'azione non è riuscita e resta in sospeso. Puoi riprovare: {{error}}"
   },
   "settings": {
+    "savingNow": "Salvataggio…",
     "title": "Impostazioni",
     "llmProvider": "Provider LLM",
     "provider": "Provider",

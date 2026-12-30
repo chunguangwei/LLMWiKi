@@ -8,27 +8,17 @@
 
 ### 方式 A：直接用预编译 dmg（macOS Apple Silicon）
 
-本仓库已生成好一份 dmg：
-
-```
-app/src-tauri/target/release/bundle/dmg/LLM Wiki_0.6.4_aarch64.dmg
-```
-
-1. 双击 dmg，把 `LLM Wiki.app` 拖入 Applications
-2. 首次启动时 macOS Gatekeeper 会拦截（应用未签名）—— 右键 → 「打开」，或在 *系统设置 → 隐私与安全性* 底部点击 **仍要打开**
-3. 之后正常使用
-
-> **为什么未签名**：Apple Developer ID 每年 $99，本项目目前没有付费签名。GPL v3 OSS 项目这是常态，对功能无影响。
+从 [GitHub 正式发布页](https://github.com/chunguangwei/LLMWiKi/releases/latest) 下载以 `_aarch64.dmg` 结尾的文件，打开后将 LLM Wiki 拖入“应用程序”。macOS 版本采用临时签名，未经 Apple 公证。其他平台安装包及更新方式见[安装与更新](release-and-update.md)。
 
 ### 方式 B：从源码构建
 
 前置：
 - Node.js 22.13+
-- Rust 1.70+（`brew install rust` 或 `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`）
+- Rust 1.88+（`brew install rust` 或 `curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`）
 
 ```bash
 cd app
-npm install
+npm ci
 npm run tauri build        # 出 dmg/app
 # 或:
 npm run tauri dev          # 开发模式，热重载
@@ -199,13 +189,6 @@ my-wiki-project/                 # 用户自取名，可放云盘
 | **macOS** | `app/src-tauri/target/release/llm-wiki`（裸二进制）<br>`app/src-tauri/target/release/bundle/macos/LLM Wiki.app`（.app 包） | `app/src-tauri/target/release/bundle/dmg/LLM Wiki_<version>_<arch>.dmg` |
 | **Windows** | `app/src-tauri/target/release/llm-wiki.exe` | `app/src-tauri/target/release/bundle/msi/LLM Wiki_<version>_<arch>_en-US.msi`<br>`app/src-tauri/target/release/bundle/nsis/LLM Wiki_<version>_<arch>-setup.exe` |
 | **Linux** | `app/src-tauri/target/release/llm-wiki` | `app/src-tauri/target/release/bundle/deb/llm-wiki_<version>_<arch>.deb`<br>`app/src-tauri/target/release/bundle/appimage/llm-wiki_<version>_<arch>.AppImage`<br>`app/src-tauri/target/release/bundle/rpm/llm-wiki-<version>-1.<arch>.rpm` |
-
-**本机已构建的产物**（如已 `npm run tauri build`）：
-
-```
-app/src-tauri/target/release/bundle/dmg/LLM Wiki_0.6.4_aarch64.dmg     # 26 MB
-app/src-tauri/target/release/bundle/macos/LLM Wiki.app
-```
 
 **只构建不打包**：
 
