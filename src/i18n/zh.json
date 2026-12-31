@@ -362,6 +362,7 @@
     "removeContextFile": "从上下文中移除 {{name}}",
     "placeholder": "向你的 Wiki 提问...",
     "ingestPlaceholder": "讨论资料内容或继续追问...",
+    "saveFailed": "保存失败，请先检查 Wiki 再重试。",
     "saveToWiki": "保存到 Wiki",
     "saving": "保存中...",
     "saved": "已保存！",

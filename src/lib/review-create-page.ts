@@ -101,10 +101,11 @@ export async function availableReviewPageFileName(
   title: string,
   fileExists: (fileName: string) => Promise<boolean>,
   now: Date = new Date(),
+  timestampOnly = false,
 ): Promise<{ fileName: string; date: string }> {
   const timestamped = makeQueryFileName(title, now)
   const stableName = `${makeQuerySlug(title)}.md`
-  if (!(await fileExists(stableName))) {
+  if (!timestampOnly && !(await fileExists(stableName))) {
     return { fileName: stableName, date: timestamped.date }
   }
   if (!(await fileExists(timestamped.fileName))) {

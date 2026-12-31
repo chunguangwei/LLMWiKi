@@ -329,6 +329,7 @@
     "removeContextFile": "Rimuovi {{name}} dal contesto",
     "placeholder": "Fai una domanda sul tuo wiki...",
     "ingestPlaceholder": "Parla della fonte o fai domande di approfondimento...",
+    "saveFailed": "Salvataggio non riuscito. Controlla il wiki prima di riprovare.",
     "saveToWiki": "Salva nel wiki",
     "saving": "Salvataggio...",
     "saved": "Salvato!",

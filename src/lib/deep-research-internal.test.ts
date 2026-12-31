@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest"
-import { waitFor } from "@/test-helpers/deferred"
+import { createDeferred, waitFor } from "@/test-helpers/deferred"
 import type { LlmConfig } from "@/stores/wiki-store"
 import type { ReviewItem } from "@/stores/review-store"
 
@@ -45,10 +45,10 @@ function pendingReview(): ReviewItem {
   }
 }
 
-async function runResearch(answer: string) {
+async function runResearch(answer: string, truncated = false) {
   streamChatMock.mockImplementation(async (_config, _messages, callbacks) => {
     callbacks.onToken(answer)
-    callbacks.onDone()
+    callbacks.onDone({ truncated })
   })
   queueResearchBatch(
     "/project",
@@ -116,6 +116,57 @@ describe("internal Wiki research queue", () => {
       resolvedAction: `Research saved: ${task.savedPath}`,
     })
     expect(fsMocks.readFile).not.toHaveBeenCalledWith("/project/wiki/index.md")
+  })
+
+  it("keeps truncated output retryable even when the first paragraph looks complete", async () => {
+    const task = await runResearch("RESOLUTION: RESOLVED\n\n" + "A detailed finding with supporting evidence. [1] ".repeat(6), true)
+    expect(task.status).toBe("error")
+    expect(task.error).toMatch(/truncated/i)
+    expect(fsMocks.writeFile).not.toHaveBeenCalled()
+    expect(useReviewStore.getState().items[0].resolved).toBe(false)
+  })
+
+  it("uses the model selected for each batch even when a previous batch frees the slot", async () => {
+    vi.useFakeTimers()
+    try {
+      const first = createDeferred()
+      streamChatMock.mockImplementation(async (config, _messages, callbacks) => {
+        if (config.model === "first") await first.promise
+        callbacks.onError(new Error("model unavailable"))
+      })
+      for (const model of ["first", "second"]) {
+        queueResearchBatch("/project", [{ topic: model }], { model } as LlmConfig,
+          { provider: "none", apiKey: "", deepResearchSource: "wiki" })
+      }
+      await vi.advanceTimersByTimeAsync(100)
+      expect(streamChatMock).toHaveBeenCalledTimes(1)
+      first.resolve()
+      await vi.advanceTimersByTimeAsync(500)
+      expect(streamChatMock.mock.calls.map(([config]) => config.model)).toEqual(["first", "second"])
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it("does not save a stale task after the same project is reopened during the path check", async () => {
+    fsMocks.fileExists.mockImplementationOnce(async () => {
+      useResearchStore.setState({ tasks: [] })
+      return false
+    })
+    vi.useFakeTimers()
+    try {
+      streamChatMock.mockImplementation(async (_config, _messages, callbacks) => {
+        callbacks.onToken("RESOLUTION: RESOLVED\n\n" + "Detailed findings and conclusions. [1] ".repeat(6))
+        callbacks.onDone()
+      })
+      queueResearchBatch("/project", [{ topic: "stale" }], {} as LlmConfig,
+        { provider: "none", apiKey: "", deepResearchSource: "wiki" })
+      await vi.advanceTimersByTimeAsync(500)
+      expect(fsMocks.fileExists).toHaveBeenCalled()
+      expect(fsMocks.writeFile).not.toHaveBeenCalled()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("rejects output without an explicit resolution", async () => {

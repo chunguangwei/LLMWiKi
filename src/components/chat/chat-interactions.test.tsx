@@ -30,6 +30,7 @@ vi.mock("@/lib/persist", async (importOriginal) => ({
 vi.mock("@/commands/fs", async (importOriginal) => ({
   ...await importOriginal<typeof import("@/commands/fs")>(),
   readFile: readFileMock,
+  fileExists: vi.fn().mockResolvedValue(true),
   getFileSize: getFileSizeMock,
   readFileAsBase64: readFileAsBase64Mock,
 }))
@@ -159,6 +160,15 @@ describe("ConversationSidebar interactions", () => {
 })
 
 describe("ChatMessage actions", () => {
+  it("reports a failed wiki save without disabling retry", async () => {
+    useWikiStore.setState({ project: { id: "p", name: "Project", path: "/project" } })
+    await render(<ChatMessage message={message("answer", "conversation", "assistant")} isLastAssistant />)
+    const save = container.querySelector<HTMLButtonElement>('button[title="chat.saveToWiki"]')!
+    await act(async () => save.click())
+    expect(save.querySelector('[role="alert"]')?.textContent).toBe("chat.saveFailed")
+    expect(save.disabled).toBe(false)
+  })
+
   it("mounts copy, save, and regenerate without hover and keeps them focusable", async () => {
     const onRegenerate = vi.fn()
 

@@ -286,3 +286,10 @@ git merge upstream/main
 - [#221](https://github.com/nashsu/llm_wiki/issues/221) 本分支已区分不同子目录中的同名文件。额外修复从两个位置导入同名顶层目录时覆盖旧资料的情况。手动重复导入会保留独立副本，沿用文件类型、大小及排除规则。
 - [#531](https://github.com/nashsu/llm_wiki/issues/531)、[#612](https://github.com/nashsu/llm_wiki/issues/612) 复现了入队抛错后扫描快照仍将文件视为已处理的问题。现在清除相关快照记录以便下次扫描，手动刷新会显示失败。停止监控后丢弃迟到的监听注册和读取结果。外部目录导入仍为一次复制，不会持续同步外部原目录。
 - [#223](https://github.com/nashsu/llm_wiki/issues/223)、[#735](https://github.com/nashsu/llm_wiki/issues/735) 现有用例已覆盖启用 XML 后重扫和独立图片导入。本次修复反向操作，避免显式取消图片格式后被当成旧默认配置升级。界面保留至少一个文件类型，避免空列表触发底层的不限类型语义。
+
+## v0.9.10 后的历史问题复核
+
+- [#614](https://github.com/nashsu/llm_wiki/issues/614)、[#637](https://github.com/nashsu/llm_wiki/issues/637)、[#780](https://github.com/nashsu/llm_wiki/issues/780) 已有空输出检查和来源筛选。本轮复现了长参考列表、代码示例里的编号和明确截断的回答仍可能通过校验。改为按正文及其引用检查，截断时不写文件、不解决审阅项。引用校验只验证结构和编号范围，不能判断证据是否支持结论。
+- [#409](https://github.com/nashsu/llm_wiki/issues/409)、[#393](https://github.com/nashsu/llm_wiki/issues/393) 已有请求失败状态和稳定审阅 ID。另发现排队任务可能沿用上一批模型和搜索配置，现按任务保留配置。项目重开后，在写入前检查原任务是否仍存在。
+- [#306](https://github.com/nashsu/llm_wiki/issues/306) 研究文件已有任务后缀，但聊天和审阅保存仍可能在同秒重名。现在按项目串行分配文件名、更新索引和日志，冲突时追加序号。已有索引或日志读取失败时停止。该锁仅协调同一应用实例内使用项目锁的操作，多文件写入中断后仍需核对已写入的文件。
+- [#436](https://github.com/nashsu/llm_wiki/issues/436)、[#497](https://github.com/nashsu/llm_wiki/issues/497) 当前搜索已走 Rust 后端，支持 Firecrawl 的嵌套 data.web 结构，未发现原版直接对对象调用 slice 的路径。

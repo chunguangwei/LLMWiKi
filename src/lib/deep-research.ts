@@ -4,7 +4,9 @@ import { streamChat } from "./llm-client"
 import { currentWikiDate } from "./ingest"
 import { fileExists, writeFile, readFile } from "@/commands/fs"
 import { useWikiStore, type LlmConfig, type SearchApiConfig } from "@/stores/wiki-store"
-import { useResearchStore } from "@/stores/research-store"
+import { withProjectLock } from "./project-mutex"
+import { mapMarkdownProse } from "./markdown-prose"
+import { useResearchStore, type ResearchTask } from "@/stores/research-store"
 import { normalizePath } from "@/lib/path-utils"
 import { buildLanguageDirective } from "@/lib/output-language"
 import { makeQueryFileName } from "@/lib/wiki-filename"
@@ -58,7 +60,7 @@ export function buildResearchPageContent(
 export async function makeAvailableResearchFilePath(
   directory: string,
   fileName: string,
-  exists: (path: string) => Promise<boolean> = fileExists,
+  exists: (path: string) => Promise<boolean> = path => fileExists(path, { strict: true }),
 ): Promise<string> {
   const basePath = `${directory}/${fileName}`
   if (!(await exists(basePath))) return basePath
@@ -70,7 +72,7 @@ export async function makeAvailableResearchFilePath(
     const candidate = `${directory}/${stem}-${suffix}${extension}`
     if (!(await exists(candidate))) return candidate
   }
-  return `${directory}/${stem}-${Date.now()}${extension}`
+  throw new Error("No free research file name. Rename older results and retry.")
 }
 
 export function addResearchTaskDiscriminator(fileName: string, taskId: string): string {
@@ -287,9 +289,9 @@ export function citedResearchSourceIndexes(content: string, sourceCount: number)
       if (range) {
         const start = Number(range[1])
         const end = Number(range[2])
-        if (start <= end && end - start <= sourceCount) {
+        if (Number.isSafeInteger(end) && start >= 1 && start <= end && end <= sourceCount) {
           for (let index = start; index <= end; index++) {
-            if (index >= 1 && index <= sourceCount) cited.add(index)
+            cited.add(index)
           }
         }
         continue
@@ -299,6 +301,26 @@ export function citedResearchSourceIndexes(content: string, sourceCount: number)
     }
   }
   return [...cited].sort((a, b) => a - b)
+}
+
+// Evaluate prose only. Code examples and model-supplied source lists are
+// preserved for the reader but cannot supply the evidence for a decision.
+function researchProse(content: string) {
+  const prose: string[] = []
+  let bibliography = false
+  mapMarkdownProse(content, (line) => {
+    const heading = /^ {0,3}#{1,6}\s+/.test(line)
+    const label = line.trim().replace(/^#{1,6}\s+/, "").replace(/\*\*/g, "").replace(/[:：]$/, "")
+    if (/^(references|bibliography|sources|参考文献|参考资料|引用来源|參考文獻|出典|참고 문헌)$/i.test(label)) {
+      bibliography = true
+    } else if (heading) {
+      bibliography = false
+    } else if (!bibliography) {
+      prose.push(line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1"))
+    }
+    return line
+  })
+  return prose.join(" ")
 }
 
 /**
@@ -311,13 +333,13 @@ export function validateResearchSynthesis(
   sourceCount: number,
 ): ResearchSynthesisValidation {
   const cleaned = cleanResearchSynthesis(content)
-  const blocks = cleaned
+  const prose = researchProse(cleaned)
+  const blocks = prose
     .split(/\n\s*\n/)
-    .map((block) => block.replace(/^\s{0,3}#{1,6}\s+/gm, ""))
     .map(meaningfulCharacterCount)
     .filter((count) => count >= MIN_RESEARCH_BLOCK_CHARS)
-  const meaningfulChars = meaningfulCharacterCount(cleaned)
-  const citedSourceIndexes = citedResearchSourceIndexes(cleaned, sourceCount)
+  const meaningfulChars = meaningfulCharacterCount(prose)
+  const citedSourceIndexes = citedResearchSourceIndexes(prose, sourceCount)
 
   if (meaningfulChars < MIN_RESEARCH_CONTENT_CHARS || blocks.length === 0) {
     return {
@@ -349,19 +371,8 @@ export function queueResearch(
   searchQueries?: string[],
   sourceReviewId?: string,
 ): string {
-  const store = useResearchStore.getState()
-  const taskId = store.addTask(topic)
-  // Store search queries on the task
-  if (searchQueries && searchQueries.length > 0) {
-    store.updateTask(taskId, { searchQueries })
-  }
-  if (sourceReviewId) store.updateTask(taskId, { sourceReviewId })
-  // Ensure panel is open
-  store.setPanelOpen(true)
-  // Start processing on next tick to ensure React has rendered the panel
-  setTimeout(() => {
-    processQueue(projectPath, llmConfig, searchConfig)
-  }, 50)
+  const [taskId] = useResearchStore.getState().addTasks([{ topic, searchQueries, sourceReviewId }])
+  scheduleResearch([taskId], projectPath, llmConfig, searchConfig)
   return taskId
 }
 
@@ -384,7 +395,7 @@ export function queueResearchBatch(
   if (normalized.length === 0) return []
 
   const ids = useResearchStore.getState().addTasks(normalized)
-  setTimeout(() => processQueue(projectPath, llmConfig, searchConfig), 50)
+  scheduleResearch(ids, projectPath, llmConfig, searchConfig)
   return ids
 }
 
@@ -530,32 +541,46 @@ function isActiveProjectPath(projectPath: string): boolean {
   return Boolean(activePath && normalizePath(activePath) === normalizePath(projectPath))
 }
 
+function isCurrentTask(projectPath: string, taskId: string): boolean {
+  return isActiveProjectPath(projectPath) && useResearchStore.getState().tasks.some(task => task.id === taskId)
+}
+
 function updateTaskIfActive(
   projectPath: string,
   taskId: string,
   patch: Parameters<ReturnType<typeof useResearchStore.getState>["updateTask"]>[1],
 ): boolean {
-  if (!isActiveProjectPath(projectPath)) return false
+  if (!isCurrentTask(projectPath, taskId)) return false
   useResearchStore.getState().updateTask(taskId, patch)
   return true
 }
 
-/**
- * Process queued tasks up to maxConcurrent limit.
- */
-function processQueue(
-  projectPath: string,
-  llmConfig: LlmConfig,
-  searchConfig: SearchApiConfig,
-) {
-  const store = useResearchStore.getState()
-  const running = store.getRunningCount()
-  const available = store.maxConcurrent - running
+// Keep credentials outside UI state. Resetting the project drops queued tasks
+// and their configurations, even if a timer from an earlier batch still fires.
+const queuedConfigs = new WeakMap<ResearchTask, {
+  projectPath: string
+  llmConfig: LlmConfig
+  searchConfig: SearchApiConfig
+}>()
 
+function scheduleResearch(ids: string[], projectPath: string, llmConfig: LlmConfig, searchConfig: SearchApiConfig) {
+  const batch = new Set(ids)
+  for (const task of useResearchStore.getState().tasks) {
+    if (batch.has(task.id)) queuedConfigs.set(task, { projectPath, llmConfig, searchConfig })
+  }
+  setTimeout(processQueue, 50)
+}
+
+function processQueue() {
+  const store = useResearchStore.getState()
+  const available = store.maxConcurrent - store.getRunningCount()
   for (let i = 0; i < available; i++) {
     const next = useResearchStore.getState().getNextQueued()
     if (!next) break
-    executeResearch(projectPath, next.id, next.topic, llmConfig, searchConfig)
+    const config = queuedConfigs.get(next)
+    if (!config || !isActiveProjectPath(config.projectPath)) break
+    queuedConfigs.delete(next)
+    void executeResearch(config.projectPath, next.id, next.topic, config.llmConfig, config.searchConfig)
   }
 }
 
@@ -604,7 +629,6 @@ async function executeResearch(
         ? rejectedResearchSourcesTaskPatch(candidateCount, sourceErrors)
         : noResearchSourcesTaskPatch(sourceErrors)
       if (!updateTaskIfActive(pp, taskId, patch)) return
-      if (isActiveProjectPath(pp)) onTaskFinished(pp, llmConfig, searchConfig)
       return
     }
 
@@ -625,6 +649,7 @@ async function executeResearch(
       }
     }
 
+    if (!isCurrentTask(pp, taskId)) return
     const systemPrompt = [
       "You are a research assistant. Synthesize the collected research sources into a comprehensive wiki page.",
       "",
@@ -649,7 +674,7 @@ async function executeResearch(
       "",
       "## Writing Rules",
       "- Organize into clear sections with headings",
-      "- Cite sources using [N] notation",
+      "- Cite sources using [N] notation in the body. Do not append a bibliography. The app adds references automatically.",
       "- Note contradictions or gaps",
       "- Suggest additional sources worth finding",
       "- Neutral, encyclopedic tone",
@@ -658,6 +683,7 @@ async function executeResearch(
     ].filter(Boolean).join("\n")
 
     let accumulated = ""
+    let truncated = false
 
     await streamChat(
       llmConfig,
@@ -672,7 +698,7 @@ async function executeResearch(
           // Update synthesis progressively so UI shows real-time text
           useResearchStore.getState().updateTask(taskId, { synthesis: accumulated })
         },
-        onDone: () => {},
+        onDone: (completion) => { truncated = completion?.truncated === true },
         onError: (err) => {
           if (!isActiveProjectPath(pp)) return
           useResearchStore.getState().updateTask(taskId, {
@@ -685,22 +711,23 @@ async function executeResearch(
 
     // Check if errored during streaming
     if (useResearchStore.getState().tasks.find((t) => t.id === taskId)?.status === "error") {
-      if (isActiveProjectPath(pp)) onTaskFinished(pp, llmConfig, searchConfig)
       return
     }
-    if (!isActiveProjectPath(pp)) return
+    if (!isCurrentTask(pp, taskId)) return
+    if (truncated) {
+      throw new Error("Research synthesis was truncated. Increase the output limit or narrow the topic and retry.")
+    }
 
     // Step 3: Validate before writing. A successful stream can still contain
     // no assistant prose (for example, only a reasoning block). Such output
     // must remain retryable instead of creating a references-only artifact.
-    const resolution = internalWiki ? parseWikiResearchResolution(accumulated) : null
+    const resolution = internalWiki ? parseWikiResearchResolution(cleanResearchSynthesis(accumulated)) : null
     if (internalWiki && resolution?.resolution === null) {
       if (!updateTaskIfActive(pp, taskId, {
         status: "error",
         synthesis: resolution.cleaned,
         error: "The model did not return RESOLUTION: RESOLVED or RESOLUTION: UNRESOLVED. Retry the research.",
       })) return
-      if (isActiveProjectPath(pp)) onTaskFinished(pp, llmConfig, searchConfig)
       return
     }
     const validation = validateResearchSynthesis(resolution?.cleaned ?? accumulated, webResults.length)
@@ -710,7 +737,6 @@ async function executeResearch(
         synthesis: validation.cleaned,
         error: validation.error,
       })) return
-      if (isActiveProjectPath(pp)) onTaskFinished(pp, llmConfig, searchConfig)
       return
     }
     if (resolution?.resolution === "unresolved") {
@@ -721,7 +747,6 @@ async function executeResearch(
         savedPath: null,
         error: null,
       })) return
-      if (isActiveProjectPath(pp)) onTaskFinished(pp, llmConfig, searchConfig)
       return
     }
     if (!updateTaskIfActive(pp, taskId, {
@@ -732,7 +757,6 @@ async function executeResearch(
 
     const { fileName, date } = makeDeepResearchFileName(topic)
     const taskFileName = addResearchTaskDiscriminator(fileName, taskId)
-    const filePath = await makeAvailableResearchFilePath(`${pp}/wiki/queries`, taskFileName)
 
     // Persist only sources cited by the synthesis. Search providers can return
     // broad candidates; listing every candidate makes unused, off-topic hits
@@ -749,7 +773,13 @@ async function executeResearch(
       internalWiki,
     )
 
-    await writeFile(filePath, pageContent)
+    const filePath = await withProjectLock(pp, async () => {
+      const path = await makeAvailableResearchFilePath(`${pp}/wiki/queries`, taskFileName)
+      if (!isCurrentTask(pp, taskId)) return null
+      await writeFile(path, pageContent)
+      return path
+    })
+    if (!filePath) return
     const savedPath = filePath.slice(`${pp}/`.length)
 
     if (!updateTaskIfActive(pp, taskId, {
@@ -768,7 +798,7 @@ async function executeResearch(
     // directly. This keeps freshly generated research available to hybrid
     // search without recreating the review-amplifying ingest loop.
     const embeddingConfig = useWikiStore.getState().embeddingConfig
-    if (embeddingConfig.enabled && embeddingConfig.model) {
+    if (isCurrentTask(pp, taskId) && embeddingConfig.enabled && embeddingConfig.model) {
       try {
         const { embedPage, wikiPageIdFromPath } = await import("@/lib/embedding")
         await embedPage(
@@ -793,16 +823,7 @@ async function executeResearch(
       status: "error",
       error: message,
     })
+  } finally {
+    setTimeout(processQueue, 100)
   }
-
-  if (isActiveProjectPath(pp)) onTaskFinished(pp, llmConfig, searchConfig)
-}
-
-function onTaskFinished(
-  projectPath: string,
-  llmConfig: LlmConfig,
-  searchConfig: SearchApiConfig,
-) {
-  // Process next queued task
-  setTimeout(() => processQueue(projectPath, llmConfig, searchConfig), 100)
 }

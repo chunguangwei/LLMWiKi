@@ -163,6 +163,23 @@ describe("validateResearchSynthesis", () => {
     expect(result.error).toContain("did not cite")
   })
 
+  it("does not count bibliography entries as evidence or substantive prose", () => {
+    const refs = "## 参考文献\n[1] " + "A detailed source title and publisher. ".repeat(8)
+    expect(validateResearchSynthesis(refs, 1).valid).toBe(false)
+    expect(validateResearchSynthesis("Brief. [1]\n\n" + refs, 1).valid).toBe(false)
+    const body = substantiveChinese.replace(/\[\d+\]/g, "")
+    expect(validateResearchSynthesis(body + "\n\n## References\n[1] Title", 1).valid).toBe(false)
+  })
+
+  it("ignores citations inside code, link labels and out-of-range groups", () => {
+    const body = substantiveChinese.replace(/\[\d+\]/g, "")
+    for (const example of ["`[1]`", "~~~js\narray[1]\n~~~", "[1](https://example.com)", "[1-3]"]) {
+      expect(validateResearchSynthesis(body + "\n\n" + example, 2).valid).toBe(false)
+    }
+    expect(validateResearchSynthesis(substantiveChinese + "\n\n## References\n[3] Extra", 3).citedSourceIndexes)
+      .toEqual([1, 2])
+  })
+
   it("extracts valid citation groups and bounded ranges", () => {
     expect(citedResearchSourceIndexes("Evidence [3, 1] and comparison [4-5], ignore [0] [8].", 5))
       .toEqual([1, 3, 4, 5])
