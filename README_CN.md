@@ -52,6 +52,10 @@
 - **Chrome 网页剪藏** — 一键捕获网页内容，自动摄入知识库
 - **本地 HTTP API + MCP Server + AI Agent Skill** — 内置 `127.0.0.1:19828` JSON API 和随包提供的 MCP Server，支持 Hybrid 检索、文件读取、知识图谱遍历、源资料重新扫描；配套 [agent skill](https://github.com/nashsu/llm_wiki_skill) 一行命令接入 Claude Code / Codex（`npx skills add …`）
 
+## v0.9.10 · 文件夹导入与本地图片
+
+导入同名文件夹时保留独立副本，按笔记目录解析本地图片，入队失败后可在下次扫描重试。 [v0.9.10](docs/release-0.9.10.md)
+
 ## v0.9.9 · 大库查重与合并保护
 
 大型知识库分批查重，支持取消扫描。合并遇到编辑冲突时停止，保留章节链接和索引说明。 [v0.9.9](docs/release-0.9.9.md)

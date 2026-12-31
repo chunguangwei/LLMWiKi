@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "LLM Wiki Clipper",
-  "version": "0.9.9",
+  "version": "0.9.10",
   "description": "Clip web pages to your LLM Wiki knowledge base",
   "permissions": ["activeTab", "scripting", "storage"],
   "host_permissions": [

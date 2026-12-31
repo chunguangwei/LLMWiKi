@@ -74,3 +74,22 @@ it("ignores code examples, remote embeds and references outside the project", as
 it("decodes once and accepts query strings without losing escaped filename characters", () => {
   expect(findLocalMarkdownImageRefs("![](a%23b.png?v=2#top) ![](a%2520.png)")).toEqual(["a#b.png", "a%20.png"])
 })
+
+it("applies exclusions to the renamed destination without leaving an empty folder", async () => {
+  await writeFileRaw(tmp.path + "/Notes/note.md", "test")
+  await importNotes("Notes")
+  const { DEFAULT_SOURCE_WATCH_CONFIG } = await import("./source-watch-config")
+  const result = await importSourceFolder({ id: "test", name: "test", path: tmp.path + "/project" },
+    tmp.path + "/Notes", { provider: "openai", apiKey: "" } as never,
+    { ...DEFAULT_SOURCE_WATCH_CONFIG, excludeDirs: ["Notes-2"] })
+  expect(result.imported).toEqual([])
+  expect(result.skipped).toEqual([{ name: "note.md", reason: "excluded" }])
+  expect(await realFs.fileExists(tmp.path + "/project/raw/sources/Notes-2")).toBe(false)
+})
+
+it("extracts images relative to a project-relative source", async () => {
+  await writeFileRaw(tmp.path + "/raw/sources/media/chart.png", "chart")
+  const images = await extractAndSaveMarkdownImages(tmp.path, "raw/sources/note.md", "![](media/chart.png)")
+  expect(images).toHaveLength(1)
+  expect(await readFileRaw(images[0].absPath)).toBe("chart")
+})

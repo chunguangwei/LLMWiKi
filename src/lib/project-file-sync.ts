@@ -191,6 +191,7 @@ export async function rescanProjectFileSync(
   project: WikiProject,
   sourceWatchConfig?: SourceWatchConfig,
 ): Promise<void> {
+  if (useWikiStore.getState().project?.id !== project.id) return
   const config = normalizeSourceWatchConfig(sourceWatchConfig ?? useWikiStore.getState().sourceWatchConfig)
   activeSourceWatchConfig = config
 
@@ -200,9 +201,12 @@ export async function rescanProjectFileSync(
   useFileSyncStore.getState().setLastError(null)
 
   if (useWikiStore.getState().project?.id !== project.id) return
-  if (result.changedTasks.length > 0) {
-    const paths = [...new Set(result.changedTasks.map((task) => task.path))]
-    await processFileChangeBatch(project, paths, result.changedTasks, config, true, true)
+  // The native watcher can emit and finish a batch before the scan returns it.
+  const tasks = mergeChangeTasks(result.changedTasks.filter(task => task.projectId === project.id))
+    .filter(task => !handledChangeTaskKeys.has(changeTaskKey(task)))
+  if (tasks.length > 0) {
+    const paths = [...new Set(tasks.map((task) => task.path))]
+    await processFileChangeBatch(project, paths, tasks, config, true, true)
   } else {
     await refreshAfterFileChanges(project, [])
   }
@@ -222,7 +226,7 @@ function scheduleRefreshAfterFileChanges(tasks: FileChangeTask[]): void {
       pendingChangeTasks.clear()
       return
     }
-    const tasks = mergeChangeTasks([...pendingChangeTasks.values()])
+    const tasks = mergeChangeTasks([...pendingChangeTasks.values()].filter(task => task.projectId === project.id))
       .filter((task) => !handledChangeTaskKeys.has(changeTaskKey(task)))
     const paths = tasks.length > 0
       ? [...new Set(tasks.map((task) => task.path))]
@@ -243,9 +247,7 @@ function mergeChangeTasks(tasks: FileChangeTask[]): FileChangeTask[] {
 
 function changeTaskKey(task: FileChangeTask): string {
   const version = task.updatedAt ?? task.createdAt ?? 0
-  return task.id
-    ? `${task.id}:${version}`
-    : `${task.projectId}:${task.path}:${task.kind}:${version}`
+  return JSON.stringify([task.projectId, task.id, task.path, task.kind, version])
 }
 
 async function processFileChangeBatch(

@@ -644,6 +644,32 @@ describe("project file sync", () => {
     expect(mocks.enqueueBatch).toHaveBeenCalledTimes(2)
   })
 
+  it("deduplicates watcher events processed before manual rescan returns", async () => {
+    vi.useFakeTimers()
+    const { startProjectFileSync, rescanProjectFileSync } = await import("@/lib/project-file-sync")
+    const { useWikiStore } = await import("@/stores/wiki-store")
+
+    const project = { id: "A", name: "A", path: "/tmp/a" }
+    useWikiStore.getState().setProject(project)
+    void startProjectFileSync(project)
+    await vi.waitFor(() => {
+      expect(mocks.listen).toHaveBeenCalledTimes(2)
+    })
+
+    const task = {
+      id: "early", projectId: "A", path: "raw/sources/report.pdf",
+      kind: "created", status: "done", createdAt: 1, updatedAt: 1,
+      retryCount: 0, needsRerun: false,
+    } as const
+    mocks.rescanProjectFiles.mockImplementationOnce(async () => {
+      mocks.emit("file-sync://changed", { projectId: "A", tasks: [task] })
+      await vi.advanceTimersByTimeAsync(300)
+      return { queue: { version: 1, tasks: [] }, changedTasks: [task] }
+    })
+    await rescanProjectFileSync(project)
+    expect(mocks.enqueueBatch).toHaveBeenCalledTimes(1)
+  })
+
   it("manual rescan uses returned changed tasks while the watcher is running", async () => {
     const { startProjectFileSync, rescanProjectFileSync } = await import("@/lib/project-file-sync")
     const { useWikiStore } = await import("@/stores/wiki-store")

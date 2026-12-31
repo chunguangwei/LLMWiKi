@@ -56,6 +56,22 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.10",
+    date: "2026-12-31",
+    highlights: {
+      en: [
+        "Import folders with the same name as separate copies. Exclusion rules apply to both the original and destination paths.",
+        "Resolve local Markdown images relative to the note, including names with spaces and parentheses.",
+        "Failed submissions can retry on the next scan. Manual scans and the watcher avoid submitting the same change twice.",
+      ],
+      zh: [
+        "同名文件夹导入时自动保留独立副本，原路径和新路径都遵守排除规则。",
+        "按笔记所在目录查找本地图片，支持包含空格、括号和编码字符的 Markdown 图片路径。",
+        "监控提交失败后可在下次扫描重试，避免手动重扫和监控事件重复提交同一变更。",
+      ],
+    },
+  },
+  {
     version: "0.9.9",
     date: "2026-12-30",
     highlights: {

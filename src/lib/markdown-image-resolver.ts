@@ -86,7 +86,10 @@ function collapsePath(p: string): string {
 /** Both extraction and preview resolve local paths against the same project boundary. */
 export function localProjectImagePath(project: string, directory: string, path: string): string | null {
   const normalized = normalizePath(path)
-  const base = /^(?:\/|[a-z]:)/i.test(normalized) ? normalized : normalizePath(directory) + "/" + normalized
+  const absolutePath = /^(?:\/|[a-z]:)/i
+  const dir = normalizePath(directory)
+  const root = absolutePath.test(dir) ? dir : normalizePath(project) + "/" + dir
+  const base = absolutePath.test(normalized) ? normalized : root + "/" + normalized
   const absolute = collapsePath(base)
   return isInsideProject(absolute, project) ? absolute : null
 }

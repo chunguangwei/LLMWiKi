@@ -404,16 +404,19 @@ export async function importSourceFolder(
   if (originalName === "." || originalName === "..") throw new Error("Invalid import folder")
   const sourceFiles = flattenFiles(await listDirectory(selectedFolder, true))
   let destDir = ""
-  const reserveDirectory = () => withProjectLock(pp + "\0folder-import", async () => {
+  const cfg = normalizeSourceWatchConfig(sourceWatchConfig)
+  const allowsDestination = (dir: string, relative: string) =>
+    isPathAllowedBySourceWatch(`raw/sources/${getFileName(dir)}/${relative}`, cfg)
+  const reserveDirectory = (relative: string) => withProjectLock(pp + "\0folder-import", async () => {
     const root = `${pp}/raw/sources`
     let dest = `${root}/${originalName}`
     for (let index = 2; await fileExists(dest, { strict: true }); index++) {
       dest = `${root}/${originalName}-${index}`
     }
+    if (!allowsDestination(dest, relative)) return ""
     await createDirectory(dest)
     return dest
   })
-  const cfg = normalizeSourceWatchConfig(sourceWatchConfig)
   const maxBytes = cfg.maxFileSizeMb * 1024 * 1024
   const allowedFiles: string[] = []
   const skipped: SkippedSourceImport[] = []
@@ -444,7 +447,11 @@ export async function importSourceFolder(
       continue
     }
     try {
-      if (!destDir) destDir = await reserveDirectory()
+      if (!destDir) destDir = await reserveDirectory(relativeSourcePath)
+      if (!destDir || !allowsDestination(destDir, relativeSourcePath)) {
+        skipped.push({ name: displayName, reason: "excluded" })
+        continue
+      }
       const destPath = resolveContainedSourcePath(destDir, relativeSourcePath)
       const parent = parentPath(destPath)
       if (parent) await createDirectory(parent)
