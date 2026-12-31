@@ -52,3 +52,11 @@ it.each(["index", "log"])("stops before any write when the existing %s cannot be
 it("does not create empty pages from reasoning-only answers", async () => {
   await expect(saveQueryPage(tmp.path, "<think>only</think>")).rejects.toThrow("No answer")
 })
+
+it("leaves index metadata intact when it contains a heading-like comment", async () => {
+  const metadata = "---\ntitle: Home\n## Queries\ntags: []\n---\n"
+  await writeFileRaw(tmp.path + "/wiki/index.md", metadata + "# Home\n## Queries\n")
+  const page = await saveQueryPage(tmp.path, "New answer")
+  const index = await readFileRaw(tmp.path + "/wiki/index.md")
+  expect(index).toContain(metadata + "# Home\n## Queries\n- [[queries/" + page.fileName.slice(0, -3))
+})

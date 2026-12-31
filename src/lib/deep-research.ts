@@ -2,11 +2,11 @@ import { anyTxtSearchSmart, hasConfiguredAnyTxt } from "./anytxt-search"
 import { hasConfiguredSearchProvider, resolveSearchConfig, webSearch } from "./web-search"
 import { streamChat } from "./llm-client"
 import { currentWikiDate } from "./ingest"
-import { fileExists, writeFile, readFile } from "@/commands/fs"
+import { fileExists, writeFileAtomic, readFile } from "@/commands/fs"
 import { useWikiStore, type LlmConfig, type SearchApiConfig } from "@/stores/wiki-store"
 import { withProjectLock } from "./project-mutex"
 import { mapMarkdownProse } from "./markdown-prose"
-import { useResearchStore, type ResearchTask } from "@/stores/research-store"
+import { useResearchStore } from "@/stores/research-store"
 import { normalizePath } from "@/lib/path-utils"
 import { buildLanguageDirective } from "@/lib/output-language"
 import { makeQueryFileName } from "@/lib/wiki-filename"
@@ -307,15 +307,16 @@ export function citedResearchSourceIndexes(content: string, sourceCount: number)
 // preserved for the reader but cannot supply the evidence for a decision.
 function researchProse(content: string) {
   const prose: string[] = []
-  let bibliography = false
-  mapMarkdownProse(content, (line) => {
-    const heading = /^ {0,3}#{1,6}\s+/.test(line)
+  let bibliographyDepth: number | null = null
+  const visible = content.replace(/<!--[\s\S]*?(?:-->|$)/g, " ").replace(/^(?: {0,3}>[ \t]?)+/gm, "")
+  mapMarkdownProse(visible, (line) => {
+    const heading = /^ {0,3}(#{1,6})\s+/.exec(line)
+    const depth = heading?.[1].length ?? 0
     const label = line.trim().replace(/^#{1,6}\s+/, "").replace(/\*\*/g, "").replace(/[:：]$/, "")
+    if (heading && bibliographyDepth !== null && depth <= bibliographyDepth) bibliographyDepth = null
     if (/^(references|bibliography|sources|参考文献|参考资料|引用来源|參考文獻|出典|참고 문헌)$/i.test(label)) {
-      bibliography = true
-    } else if (heading) {
-      bibliography = false
-    } else if (!bibliography) {
+      bibliographyDepth ??= depth || 6
+    } else if (!heading && bibliographyDepth === null) {
       prose.push(line.replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1"))
     }
     return line
@@ -555,31 +556,43 @@ function updateTaskIfActive(
   return true
 }
 
-// Keep credentials outside UI state. Resetting the project drops queued tasks
-// and their configurations, even if a timer from an earlier batch still fires.
-const queuedConfigs = new WeakMap<ResearchTask, {
+// Keep credentials outside UI state and key by stable ID across immutable edits.
+// Drop pending credentials immediately when the project is reset.
+const queuedConfigs = new Map<string, {
   projectPath: string
   llmConfig: LlmConfig
   searchConfig: SearchApiConfig
 }>()
 
+let unsubscribeReset: (() => void) | undefined
+
 function scheduleResearch(ids: string[], projectPath: string, llmConfig: LlmConfig, searchConfig: SearchApiConfig) {
-  const batch = new Set(ids)
-  for (const task of useResearchStore.getState().tasks) {
-    if (batch.has(task.id)) queuedConfigs.set(task, { projectPath, llmConfig, searchConfig })
-  }
+  for (const id of ids) queuedConfigs.set(id, { projectPath, llmConfig, searchConfig })
+  unsubscribeReset ??= useResearchStore.subscribe(state => {
+    if (state.tasks.length === 0) {
+      queuedConfigs.clear()
+      unsubscribeReset?.()
+      unsubscribeReset = undefined
+    }
+  })
   setTimeout(processQueue, 50)
 }
 
 function processQueue() {
   const store = useResearchStore.getState()
-  const available = store.maxConcurrent - store.getRunningCount()
-  for (let i = 0; i < available; i++) {
-    const next = useResearchStore.getState().getNextQueued()
-    if (!next) break
-    const config = queuedConfigs.get(next)
-    if (!config || !isActiveProjectPath(config.projectPath)) break
-    queuedConfigs.delete(next)
+  const queued = store.tasks.filter(task => task.status === "queued")
+  const ids = new Set(queued.map(task => task.id))
+  for (const id of queuedConfigs.keys()) {
+    if (!ids.has(id)) queuedConfigs.delete(id)
+  }
+  for (const next of queued) {
+    if (store.getRunningCount() >= store.maxConcurrent) break
+    const config = queuedConfigs.get(next.id)
+    queuedConfigs.delete(next.id)
+    if (!config || !isActiveProjectPath(config.projectPath)) {
+      store.updateTask(next.id, { status: "error", error: "Research settings unavailable. Retry the task." })
+      continue
+    }
     void executeResearch(config.projectPath, next.id, next.topic, config.llmConfig, config.searchConfig)
   }
 }
@@ -776,7 +789,7 @@ async function executeResearch(
     const filePath = await withProjectLock(pp, async () => {
       const path = await makeAvailableResearchFilePath(`${pp}/wiki/queries`, taskFileName)
       if (!isCurrentTask(pp, taskId)) return null
-      await writeFile(path, pageContent)
+      await writeFileAtomic(path, pageContent)
       return path
     })
     if (!filePath) return

@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — Web ページをワンクリックで取り込み、知識ベースへ自動インジェスト
 - **ローカル HTTP API + MCP Server + AI Agent Skill** — `127.0.0.1:19828` の JSON API と同梱 MCP Server でハイブリッド検索、ファイル読み取り、グラフ探索、ソース再スキャンを提供。専用の [agent skill](https://github.com/nashsu/llm_wiki_skill) はワンコマンドで Claude Code / Codex に追加可能（`npx skills add …`）
 
+## v0.9.11 · 調査結果の検証と同時保存
+
+調査ごとに設定を保持し、途中で切れた回答を再試行できます。同名ページを同時に保存しても両方が残ります。 [v0.9.11](docs/release-0.9.11.md)
+
 ## v0.9.10 · フォルダーの取り込みとローカル画像
 
 同名のフォルダーを別々に保存し、ノートの場所を基準に画像を読み込みます。キューへの追加に失敗した場合は次のスキャンで再試行できます。 [v0.9.10](docs/release-0.9.10.md)

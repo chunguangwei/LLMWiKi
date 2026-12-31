@@ -1,4 +1,4 @@
-import { fileExists, readFile, writeFile } from "@/commands/fs"
+import { fileExists, readFile, writeFileAtomic } from "@/commands/fs"
 import { cleanAssistantContentForWikiSave, titleFromCleanAssistantContent } from "./chat-save-to-wiki"
 import { mapMarkdownProse } from "./markdown-prose"
 import { withProjectLock } from "./project-mutex"
@@ -14,7 +14,8 @@ function addIndexEntry(index: string, dir: string, fileName: string, title: stri
   const label = title.replace(/[\[\]|\r\n]+/g, " ").trim()
   const entry = `- [[${dir}/${fileName.slice(0, -3)}|${label}]]`
   let inserted = false
-  const updated = mapMarkdownProse(index, line => {
+  const metadata = index.match(/^\uFEFF?---[ \t]*\r?\n(?:[\s\S]*?\r?\n)?---[ \t]*(?:\r?\n|$)/)?.[0] ?? ""
+  const updated = metadata + mapMarkdownProse(index.slice(metadata.length), line => {
     if (inserted || line.trimEnd() !== heading) return line
     inserted = true
     return line.trimEnd() + newline + entry + newline
@@ -54,15 +55,15 @@ function savePages(pp: string, drafts: ReviewPageDraft[], body: string, query: b
         ...(query ? [] : ["related: []"]), "---", "", ...(query ? [body] : [`# ${title}`, "", body, ""]),
       ].join("\n")
       const filePath = root + fileName
-      await writeFile(filePath, pageContent)
+      await writeFileAtomic(filePath, pageContent)
       created.push({ fileName, filePath, pageContent, dir, date })
       index = addIndexEntry(index, dir, fileName, title)
     }
-    await writeFile(indexPath, index)
+    await writeFileAtomic(indexPath, index)
     const names = created.map(page => "`" + page.fileName + "`").join(", ")
     const message = query ? `Saved query page ${names}`
       : `Created ${created.length} page${created.length === 1 ? "" : "s"} from review: ${names}`
-    await writeFile(logPath, log.trimEnd() + `\n- ${created[0].date}: ${message}\n`)
+    await writeFileAtomic(logPath, log.trimEnd() + `\n- ${created[0].date}: ${message}\n`)
     return created
   })
 }

@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — 웹 페이지를 한 번의 클릭으로 캡처하고 지식 베이스에 자동 인제스트합니다
 - **로컬 HTTP API + MCP Server + AI Agent Skill** — 내장 `127.0.0.1:19828` JSON API와 번들 MCP Server를 통해 하이브리드 검색, 파일 읽기, 그래프 탐색, 소스 재스캔을 지원합니다. 바로 사용할 수 있는 [agent skill](https://github.com/nashsu/llm_wiki_skill)은 한 줄 명령(`npx skills add ...`)으로 Claude Code / Codex에 설치할 수 있습니다
 
+## v0.9.11 · 연구 결과 검증 및 동시 저장
+
+연구 작업별로 설정을 유지하고 잘린 답변은 다시 시도할 수 있습니다. 같은 이름의 페이지를 동시에 저장해도 각 페이지가 유지됩니다. [v0.9.11](docs/release-0.9.11.md)
+
 ## v0.9.10 · 폴더 가져오기 및 로컬 이미지
 
 이름이 같은 폴더를 별도로 저장하고 노트 위치를 기준으로 이미지를 불러옵니다. 대기열에 추가하지 못한 파일은 다음 스캔에서 다시 시도할 수 있습니다. [v0.9.10](docs/release-0.9.10.md)

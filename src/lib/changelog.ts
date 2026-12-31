@@ -56,6 +56,22 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.11",
+    date: "2026-12-31",
+    highlights: {
+      en: [
+        "Deep Research keeps each task’s model and search settings. Truncated answers leave reviews open for retry.",
+        "Research checks citations in the body and ignores code examples and reference sections.",
+        "Concurrent saves keep separate pages and preserve index and log entries. Chat now reports failed saves.",
+      ],
+      zh: [
+        "深度研究按任务保留模型和搜索设置。模型报告截断时，审阅项保持待处理，可重新研究。",
+        "研究结果按正文核对引用，排除代码示例和参考文献章节中的编号。",
+        "聊天和审阅并发保存时保留同名页面，避免索引和日志互相覆盖。聊天保存失败时显示提示。",
+      ],
+    },
+  },
+  {
     version: "0.9.10",
     date: "2026-12-31",
     highlights: {

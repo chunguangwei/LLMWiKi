@@ -14,7 +14,7 @@ vi.mock("@/lib/wiki-research", async (importOriginal) => {
 vi.mock("@/lib/llm-client", () => ({ streamChat: streamChatMock }))
 vi.mock("@/commands/fs", () => ({
   readFile: fsMocks.readFile,
-  writeFile: fsMocks.writeFile,
+  writeFileAtomic: fsMocks.writeFile,
   fileExists: fsMocks.fileExists,
 }))
 vi.mock("@/lib/project-file-tree-refresh", () => ({ refreshProjectFileTree: vi.fn().mockResolvedValue(undefined) }))
@@ -140,6 +140,9 @@ describe("internal Wiki research queue", () => {
       }
       await vi.advanceTimersByTimeAsync(100)
       expect(streamChatMock).toHaveBeenCalledTimes(1)
+      // Updating queued metadata replaces the task object in Zustand.
+      const queued = useResearchStore.getState().tasks[1]
+      useResearchStore.getState().updateTask(queued.id, { searchQueries: ["revised"] })
       first.resolve()
       await vi.advanceTimersByTimeAsync(500)
       expect(streamChatMock.mock.calls.map(([config]) => config.model)).toEqual(["first", "second"])

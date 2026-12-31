@@ -180,6 +180,13 @@ describe("validateResearchSynthesis", () => {
       .toEqual([1, 2])
   })
 
+  it("ignores reference subsections and hidden citations", () => {
+    const body = substantiveChinese.replace(/\[\d+\]/g, "")
+    for (const suffix of ["## References\n### Books\n[1] Source", "<!-- [1] -->", "> ~~~js\n> array[1]\n> ~~~"]) {
+      expect(validateResearchSynthesis(body + "\n\n" + suffix, 2).valid).toBe(false)
+    }
+  })
+
   it("extracts valid citation groups and bounded ranges", () => {
     expect(citedResearchSourceIndexes("Evidence [3, 1] and comparison [4-5], ignore [0] [8].", 5))
       .toEqual([1, 3, 4, 5])
