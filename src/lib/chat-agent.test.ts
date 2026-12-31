@@ -7,6 +7,7 @@ import {
   shouldBypassAgentPlanner,
   type ChatAgentDeps,
 } from "./chat-agent"
+import { buildRetrievalGraph, getRelatedNodes } from "./graph-relevance"
 import type { LlmConfig, SearchApiConfig } from "@/stores/wiki-store"
 import type { ChatMessage as LLMMessage } from "@/lib/llm-client"
 
@@ -341,6 +342,13 @@ describe("chat agent routing", () => {
   })
 
   it("materializes graph results without double-prefixing absolute node paths", async () => {
+    vi.mocked(buildRetrievalGraph).mockResolvedValueOnce({
+      nodes: new Map(["concepts/attention", "entities/attention"].map(id => [id, {
+        id, title: "Attention", path: "/tmp/project/wiki/" + id + ".md", type: "concept",
+        sources: [], outLinks: new Set<string>(), inLinks: new Set<string>(),
+      }])),
+      dataVersion: 1,
+    })
     const searchWiki = vi.fn(async () => [
       {
         path: "/tmp/project/wiki/concepts/attention.md",
@@ -367,6 +375,7 @@ describe("chat agent routing", () => {
       deps: { searchWiki, streamChat },
     })
 
+    expect(getRelatedNodes).toHaveBeenCalledWith("concepts/attention", expect.anything(), 5)
     expect(result.references).toEqual([
       {
         title: "Transformer",

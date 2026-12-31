@@ -293,3 +293,11 @@ git merge upstream/main
 - [#409](https://github.com/nashsu/llm_wiki/issues/409)、[#393](https://github.com/nashsu/llm_wiki/issues/393) 已有请求失败状态和稳定审阅 ID。另发现排队任务可能沿用上一批模型和搜索配置，现按任务保留配置。项目重开后，在写入前检查原任务是否仍存在。
 - [#306](https://github.com/nashsu/llm_wiki/issues/306) 研究文件已有任务后缀，但聊天和审阅保存仍可能在同秒重名。现在按项目串行分配文件名、更新索引和日志，冲突时追加序号。已有索引或日志读取失败时停止。该锁仅协调同一应用实例内使用项目锁的操作，多文件写入中断后仍需核对已写入的文件。
 - [#436](https://github.com/nashsu/llm_wiki/issues/436)、[#497](https://github.com/nashsu/llm_wiki/issues/497) 当前搜索已走 Rust 后端，支持 Firecrawl 的嵌套 data.web 结构，未发现原版直接对对象调用 slice 的路径。
+
+## v0.9.11 后的图谱与检索复核
+
+- [#714](https://github.com/nashsu/llm_wiki/issues/714)、[#734](https://github.com/nashsu/llm_wiki/issues/734) HTTP 接口已有分页。MCP 之前每页只展示前 30 个节点及边数，现按 API 顺序输出节点和连线，支持分段读取边。桌面图谱和聊天按路径区分同名页面，保留 related 路径、章节链接和别名。混合检索不再用最后扫描的页面覆盖重名目标。链接面板识别省略扩展名的路径和章节链接。
+- [#732](https://github.com/nashsu/llm_wiki/issues/732)、[#647](https://github.com/nashsu/llm_wiki/issues/647) 复用已有的并发读取及社区分析工作线程。图谱和检索现在共用一次扫描，按节点复用邻居集合。刷新重新读取，同一版本的部分读取结果不写入缓存。4,000 页模拟用例验证读取次数与边数，不代表实际渲染帧率。
+- [#731](https://github.com/nashsu/llm_wiki/issues/731) 本分支已有社区内部平均度数判断。修正重复链接和双向引用造成的节点度数虚高，保持显示的连接数与去重后的连线一致。
+- 尚未发布。已有同名页面建议使用完整路径，例如 `[[concepts/主题#章节|说明]]`。不会改写用户已有链接或重建向量库。
+- 本地验证通过桌面前端构建、2,932 项前端测试、26 项 MCP 测试和 1 项清理测试。macOS Rust 测试通过 497 项，按配置跳过 2 项。

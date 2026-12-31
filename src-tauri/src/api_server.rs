@@ -2851,13 +2851,20 @@ fn name_alias_keys(raw: &str) -> Vec<String> {
 }
 
 fn extract_type(content: &str) -> String {
-    for line in content.lines() {
-        if let Some(value) = line.trim().strip_prefix("type:") {
-            return value
-                .trim()
-                .trim_matches('"')
-                .trim_matches('\'')
-                .to_lowercase();
+    let mut lines = content.trim_start_matches('\u{feff}').lines();
+    if lines.next().map(str::trim_end) != Some("---") {
+        return "other".to_string();
+    }
+    let mut page_type = None;
+    for line in lines {
+        if line.trim_end() == "---" {
+            return page_type.unwrap_or_else(|| "other".to_string());
+        }
+        if let Some(value) = line.strip_prefix("type:") {
+            let value = value.trim().trim_matches(['"', '\'']);
+            if !value.is_empty() {
+                page_type = Some(value.to_lowercase());
+            }
         }
     }
     "other".to_string()
@@ -3006,6 +3013,14 @@ mod tests {
             .iter()
             .any(|edge| { edge.source == "index" && edge.target == "Detail Page" }));
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn graph_only_hides_queries_declared_in_page_metadata() {
+        assert_eq!(extract_type("# Example\ntype: query"), "other");
+        assert_eq!(extract_type("---\ntitle: Demo\n---\ntype: query"), "other");
+        assert_eq!(extract_type("---\ntype: query"), "other");
+        assert_eq!(extract_type("\u{feff}---\r\ntype: 'Query'\r\n---\r\n"), "query");
     }
 
     #[test]

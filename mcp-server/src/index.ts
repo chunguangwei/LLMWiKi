@@ -10,13 +10,13 @@ import {
 import {
   LlmWikiApiClient,
   type ApiFileNode,
-  type ApiGraphNode,
   type ApiReviewItem,
   type ApiReviewsResponse,
   type ApiChatResponse,
   type ApiSearchResult,
   type ApiProject,
 } from "./api-client.js"
+import { formatGraph } from "./graph-output.js"
 import { VERSION } from "./version.js"
 import { McpProjectBinding, withActiveProject } from "./project-binding.js"
 
@@ -154,8 +154,9 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({
           project_id: { type: "string", description: "Project UUID, project path, or 'current'. Defaults to current." },
           q: { type: "string", description: "Optional text filter." },
           node_type: { type: "string", description: "Optional node type filter." },
-          limit: { type: "number", description: "Maximum nodes. The local API clamps to its configured maximum." },
-          offset: { type: "number", minimum: 0, description: "Zero-based node offset." },
+          limit: { type: "integer", minimum: 1, maximum: 1000, description: "Maximum nodes per page. Use small pages for dense graphs." },
+          offset: { type: "integer", minimum: 0, description: "Zero-based node offset." },
+          edge_offset: { type: "integer", minimum: 0, description: "Resume edges within this node page. Reset to 0 when changing node offset." },
           edge_scope: { type: "string", enum: ["page", "filtered"], description: "Use 'page' for self-contained edges or 'filtered' when merging all pages." },
         },
         additionalProperties: false,
@@ -295,9 +296,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
           offset: numberArg(args.offset),
           edgeScope: optionalStringArg(args.edge_scope)
             ? enumArg(args.edge_scope, ["page", "filtered"] as const, "page")
-            : (args.offset !== undefined ? "filtered" : "page"),
+            : "filtered",
         })
-        return textResult(withActiveProject(formatGraph(graph), scope.project, scope.id))
+        return textResult(withActiveProject(formatGraph(graph, numberArg(args.edge_offset)), scope.project, scope.id))
       }
       case "llm_wiki_rescan_sources": {
         await assertMcpEnabled()
@@ -558,32 +559,6 @@ function formatReviewOptions(review: ApiReviewItem): string {
   return review.options
     .map((option) => option.label ? `${option.label} (${option.action})` : option.action)
     .join(", ")
-}
-
-function formatGraph(graph: { nodes: ApiGraphNode[]; edges: Array<{ source: string; target: string; weight?: number }>; offset: number; totalCount: number; hasMore: boolean }): string {
-  const { nodes, edges } = graph
-  const typeCounts = new Map<string, number>()
-  for (const node of nodes) typeCounts.set(node.type, (typeCounts.get(node.type) ?? 0) + 1)
-  const lines = [
-    "# Knowledge graph",
-    "",
-    `Nodes: ${nodes.length}`,
-    `Edges: ${edges.length}`,
-    `Page: offset ${graph.offset}, ${nodes.length} of ${graph.totalCount}${graph.hasMore ? " (more available)" : ""}`,
-    "",
-    "## Node types",
-    ...[...typeCounts.entries()]
-      .sort((a, b) => b[1] - a[1])
-      .map(([type, count]) => `- ${type}: ${count}`),
-    "",
-    "## Top nodes",
-    ...nodes
-      .slice()
-      .sort((a, b) => (b.linkCount ?? 0) - (a.linkCount ?? 0))
-      .slice(0, 30)
-      .map((node) => `- ${node.label} (${node.type}, ${node.linkCount ?? 0} links)${node.path ? ` — ${node.path}` : ""}`),
-  ]
-  return lines.join("\n")
 }
 
 async function main(): Promise<void> {

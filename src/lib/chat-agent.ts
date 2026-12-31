@@ -1196,23 +1196,27 @@ async function runGraphSearchTool(args: {
   searchWikiImpl: typeof searchWiki
 }): Promise<ToolObservation> {
   const base = await args.searchWikiImpl(args.projectPath, args.queries[0] ?? "")
-  const graph = await buildRetrievalGraph(args.projectPath, args.dataVersion)
+  const graph = await buildRetrievalGraph(args.projectPath, args.dataVersion).catch(() => null)
+  if (!graph) {
+    return {
+      tool: "graph_search", query: args.queries.join(" | "),
+      content: "Could not read the project graph.", errorCount: 1,
+      references: [], pages: [], items: [],
+    }
+  }
   const candidates = new Map<string, { title: string; path: string; relevance: number }>()
-  const hitPaths = new Set(base.slice(0, 6).map((item) => normalizePath(item.path)))
+  const hitPaths = new Set(base.slice(0, 6).map(item => normalizeReferencePath(args.projectPath, item.path)))
 
   for (const result of base.slice(0, 6)) {
-    const fileName = getFileName(result.path)
-    const nodeId = fileName.replace(/\.md$/, "")
+    const relative = getRelativePath(result.path, args.projectPath).replace(/^wiki\//, "").replace(/\.md$/i, "")
+    const nodeId = graph.nodes.has(relative) ? relative : getFileName(relative)
     for (const { node, relevance } of getRelatedNodes(nodeId, graph, 5)) {
       if (relevance < 1.5) continue
-      if (hitPaths.has(normalizePath(node.path))) continue
-      const nodePath = normalizePath(node.path)
-      const absoluteNodePath = nodePath.startsWith(`${args.projectPath}/`)
-        ? nodePath
-        : `${args.projectPath}/${nodePath.replace(/^\/+/, "")}`
+      const nodePath = normalizeReferencePath(args.projectPath, node.path)
+      if (hitPaths.has(nodePath)) continue
       const current = candidates.get(nodePath)
       if (!current || relevance > current.relevance) {
-        candidates.set(nodePath, { title: node.title, path: absoluteNodePath, relevance })
+        candidates.set(nodePath, { title: node.title, path: nodePath, relevance })
       }
     }
   }

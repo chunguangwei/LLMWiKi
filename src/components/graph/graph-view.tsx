@@ -779,10 +779,9 @@ export function GraphView() {
     queries: string[]
     dismissKey?: string
   } | null>(null)
-  const lastLoadedVersion = useRef(-1)
   const graphLoadRequest = useRef(0)
 
-  const loadGraph = useCallback(async () => {
+  const loadGraph = useCallback(async (refresh = false) => {
     if (!project) return
     const requestId = ++graphLoadRequest.current
     setLoading(true)
@@ -790,7 +789,8 @@ export function GraphView() {
     try {
       const result = await buildWikiGraph(
         normalizePath(project.path),
-        useWikiStore.getState().dataVersion,
+        dataVersion,
+        refresh,
       )
       if (requestId !== graphLoadRequest.current) return
       setNodes(result.nodes)
@@ -798,7 +798,6 @@ export function GraphView() {
       setCommunities(result.communities)
       setSurprisingConns(findSurprisingConnections(result.nodes, result.edges, result.communities))
       setKnowledgeGaps(detectKnowledgeGaps(result.nodes, result.edges, result.communities))
-      lastLoadedVersion.current = useWikiStore.getState().dataVersion
     } catch (err) {
       if (requestId !== graphLoadRequest.current) return
       const message = err instanceof Error ? err.message : "Failed to build graph"
@@ -806,7 +805,7 @@ export function GraphView() {
     } finally {
       if (requestId === graphLoadRequest.current) setLoading(false)
     }
-  }, [project])
+  }, [project, dataVersion])
 
   // Initialize node type labels when i18n is ready. Reuses the shared
   // knowledgeTree.types.* labels so the graph legend stays in sync with
@@ -829,10 +828,9 @@ export function GraphView() {
   }, [graphSpacingDraft])
 
   useEffect(() => {
-    if (dataVersion !== lastLoadedVersion.current) {
-      loadGraph()
-    }
-  }, [loadGraph, dataVersion])
+    void loadGraph()
+    return () => { graphLoadRequest.current++ }
+  }, [loadGraph])
 
   useEffect(() => {
     if (!graphSearchOpen) return
@@ -1042,7 +1040,7 @@ export function GraphView() {
       <div className="flex h-full flex-col items-center justify-center gap-3 text-muted-foreground">
         <Network className="h-10 w-10 opacity-30" />
         <p className="text-sm text-destructive">{error}</p>
-        <Button variant="outline" size="sm" onClick={loadGraph}>{t("graph.retry")}</Button>
+        <Button variant="outline" size="sm" onClick={() => void loadGraph(true)}>{t("graph.retry")}</Button>
       </div>
     )
   }
@@ -1180,7 +1178,7 @@ export function GraphView() {
               </span>
             </Button>
           )}
-          <Button variant="ghost" size="sm" onClick={loadGraph} className="text-xs gap-1 h-7">
+          <Button variant="ghost" size="sm" onClick={() => void loadGraph(true)} className="text-xs gap-1 h-7">
             <RefreshCw className="h-3.5 w-3.5" />
           </Button>
         </div>

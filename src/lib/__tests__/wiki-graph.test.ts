@@ -104,7 +104,7 @@ describe("buildWikiGraph frontmatter extraction", () => {
     const buildWikiGraph = await loadBuildWikiGraph()
     mockListDirectory.mockResolvedValue([
       mdFile("source.md"),
-      mdFile("target.md"),
+      { ...mdFile("target.md"), path: "/related-project/wiki/concepts/target.md" },
     ])
     mockReadFile.mockImplementation(async (path: string) =>
       path.endsWith("source.md")
@@ -148,9 +148,63 @@ describe("buildWikiGraph frontmatter extraction", () => {
     const second = await buildWikiGraph("/cached-project", 42)
 
     expect(second).toBe(first)
-    // The first graph build reads once for graph topology and once for
-    // relevance metadata; the second call is fully served by the cache.
-    expect(mockListDirectory).toHaveBeenCalledTimes(2)
-    expect(mockReadFile).toHaveBeenCalledTimes(2)
+    // Topology and relevance now share one disk snapshot.
+    expect(mockListDirectory).toHaveBeenCalledTimes(1)
+    expect(mockReadFile).toHaveBeenCalledTimes(1)
   })
+})
+
+it("keeps same-name nodes distinct, excludes queries and counts each visible pair once", async () => {
+  const build = await loadBuildWikiGraph()
+  const pages: Record<string, string> = {
+    "source.md": "---\nrelated: [entities/topic.md]\n---\n[[wiki/concepts/Topic.md#Intro|A]] [[concepts/topic]]",
+    "concepts/topic.md": "[[source]]",
+    "entities/topic.md": "",
+    "queries/topic.md": "---\ntype: query\n---\n",
+    "other.md": "[[topic]] [[wrong/topic]]",
+  }
+  mockListDirectory.mockResolvedValue(Object.keys(pages).map(path => ({
+    name: path.split("/").pop(), path: "/graph/wiki/" + path, is_dir: false,
+  })))
+  mockReadFile.mockImplementation(async (path: string) => pages[path.slice("/graph/wiki/".length)])
+  const graph = await build("/graph")
+  expect(graph.nodes.map(n => n.id)).toEqual(["source", "concepts/topic", "entities/topic", "other"])
+  expect(graph.nodes.map(n => n.linkCount)).toEqual([2, 1, 1, 0])
+  expect(graph.edges).toHaveLength(2)
+})
+
+it("retries a failed directory scan without requiring a new version", async () => {
+  const build = await loadBuildWikiGraph()
+  mockListDirectory.mockRejectedValueOnce(new Error("offline")).mockResolvedValue([mdFile("back.md")])
+  mockReadFile.mockResolvedValue("# Back")
+  await expect(build("/retry", 5)).rejects.toThrow("offline")
+  expect((await build("/retry", 5)).nodes).toHaveLength(1)
+})
+
+it("refreshes both layout and retrieval data on demand at the same version", async () => {
+  const build = await loadBuildWikiGraph()
+  const { buildRetrievalGraph, clearGraphCache } = await import("../graph-relevance")
+  mockListDirectory.mockResolvedValue([mdFile("entry.md")])
+  mockReadFile.mockResolvedValue("# Initial")
+  expect((await build("/project", 8)).nodes[0].label).toBe("Initial")
+  mockReadFile.mockResolvedValue("# Edited")
+  expect((await build("/project", 8, true)).nodes[0].label).toBe("Edited")
+  expect((await buildRetrievalGraph("/project", 8)).nodes.get("entry")?.title).toBe("Edited")
+  clearGraphCache()
+  mockReadFile.mockResolvedValue("# Reopened")
+  expect((await build("/project", 8)).nodes[0].label).toBe("Reopened")
+})
+
+it("builds a 4,000-page hub with one read per page and unique links", async () => {
+  const build = await loadBuildWikiGraph()
+  const pages = Array.from({ length: 4000 }, (_, i) => mdFile("page-" + i + ".md"))
+  mockListDirectory.mockResolvedValue(pages)
+  mockReadFile.mockClear()
+  mockReadFile.mockImplementation(async (path: string) =>
+    path.endsWith("/page-0.md") ? "# Hub" : "[[page-0]] [[wiki/page-0.md#Heading]]")
+  const result = await build("/project", 4000)
+  expect(result.nodes).toHaveLength(4000)
+  expect(result.edges).toHaveLength(3999)
+  expect(result.nodes[0].linkCount).toBe(3999)
+  expect(mockReadFile).toHaveBeenCalledTimes(4000)
 })

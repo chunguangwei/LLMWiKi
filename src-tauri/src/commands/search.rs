@@ -297,15 +297,24 @@ fn resolve_reader_wikilink<'a>(
     pages: &'a BTreeMap<String, GraphPage>,
     link: &str,
 ) -> Option<&'a String> {
-    let link = link.trim().replace('\\', "/");
-    if link.contains('/') {
-        return pages.get_key_value(&link).map(|(path, _)| path);
+    let raw = link.split(['|', '#']).next()?.trim().replace('\\', "/");
+    let link = raw.strip_prefix("./").unwrap_or(&raw);
+    if link.split('/').any(|part| matches!(part, "" | "." | "..")) {
+        return None;
     }
     let filename = if link.ends_with(".md") {
-        link
+        link.to_string()
     } else {
         format!("{link}.md")
     };
+    if link.contains('/') {
+        let path = if filename.starts_with("wiki/") {
+            filename
+        } else {
+            format!("wiki/{filename}")
+        };
+        return pages.get_key_value(&path).map(|(path, _)| path);
+    }
     pages.keys().find(|path| {
         std::path::Path::new(path.as_str())
             .file_name()
@@ -744,24 +753,31 @@ fn blend_graph_results(
         return 0;
     }
 
-    let mut aliases = BTreeMap::<String, String>::new();
-    for (normalized_path, page) in pages {
-        let wiki_relative = page.path.strip_prefix("wiki/").unwrap_or(&page.path);
+    // Keep path, stem and title lookups separate so an ambiguous stem cannot
+    // fall through to an unrelated title or depend on directory order.
+    let mut aliases = [BTreeMap::new(), BTreeMap::new(), BTreeMap::new()];
+    for (path, page) in pages {
         let stem = file_stem(&page.path);
-        for alias in [
-            page.path.as_str(),
-            wiki_relative,
-            stem.as_str(),
-            page.title.as_str(),
-        ] {
-            aliases.insert(normalize_graph_alias(alias), normalized_path.clone());
+        for (tier, alias) in [page.path.as_str(), stem.as_str(), page.title.as_str()]
+            .into_iter()
+            .enumerate()
+        {
+            let key = normalize_graph_alias(alias);
+            if key.is_empty() {
+                continue;
+            }
+            aliases[tier]
+                .entry(key)
+                .and_modify(|target: &mut Option<&String>| *target = None)
+                .or_insert(Some(path));
         }
     }
 
     let mut adjacency = BTreeMap::<String, BTreeSet<String>>::new();
     for (source, page) in pages {
         for link in &page.links {
-            let Some(target) = aliases.get(&normalize_graph_alias(link)) else {
+            let key = normalize_graph_alias(link);
+            let Some(Some(target)) = aliases.iter().find_map(|tier| tier.get(&key)).copied() else {
                 continue;
             };
             if source == target {
@@ -889,30 +905,63 @@ fn blend_graph_results(
 }
 
 fn normalize_graph_alias(value: &str) -> String {
-    value
-        .split('#')
+    let key = value
+        .split(['|', '#'])
         .next()
         .unwrap_or_default()
         .trim()
-        .trim_end_matches(".md")
         .replace('\\', "/")
-        .replace(' ', "-")
-        .to_lowercase()
+        .to_lowercase();
+    let key = key.strip_prefix("./").unwrap_or(&key);
+    let key = key.strip_prefix("wiki/").unwrap_or(key);
+    key.strip_suffix(".md").unwrap_or(key).replace(' ', "-")
 }
 
 pub(crate) fn extract_graph_links(content: &str) -> Vec<String> {
     let mut links = Vec::new();
-    let mut rest = content;
-    while let Some(start) = rest.find("[[") {
-        rest = &rest[start + 2..];
-        let Some(end) = rest.find("]]") else {
-            break;
-        };
-        let target = rest[..end].split('|').next().unwrap_or_default().trim();
-        if !target.is_empty() {
-            links.push(target.to_string());
+    let mut fence = None;
+    for line in content.lines() {
+        let trimmed = line.trim_start();
+        let marker = trimmed.as_bytes().first().copied();
+        if let Some(ch @ (b'`' | b'~')) = marker {
+            let width = trimmed.bytes().take_while(|&b| b == ch).count();
+            if width >= 3 {
+                match fence {
+                    None => fence = Some((ch, width)),
+                    Some((open, min)) if ch == open && width >= min && trimmed[width..].trim().is_empty() => {
+                        fence = None;
+                    }
+                    _ => {}
+                }
+                continue;
+            }
         }
-        rest = &rest[end + 2..];
+        if fence.is_some() || line.starts_with("    ") || line.starts_with('\t') {
+            continue;
+        }
+        let mut rest = line;
+        while let Some(start) = rest.find(['[', '`']) {
+            rest = &rest[start..];
+            if rest.starts_with('`') {
+                let width = rest.bytes().take_while(|&b| b == b'`').count();
+                let (delimiter, after) = rest.split_at(width);
+                rest = after.split_once(delimiter).map_or(after, |(_, tail)| tail);
+                continue;
+            }
+            if !rest.starts_with("[[") {
+                rest = &rest[1..];
+                continue;
+            }
+            rest = &rest[2..];
+            let Some(end) = rest.find("]]") else {
+                break;
+            };
+            let target = rest[..end].split('|').next().unwrap_or_default().trim();
+            if !target.is_empty() {
+                links.push(target.to_string());
+            }
+            rest = &rest[end + 2..];
+        }
     }
     for related in extract_related_frontmatter(content) {
         if !links.contains(&related) {
@@ -1961,6 +2010,14 @@ mod tests {
     }
 
     #[test]
+    fn graph_links_ignore_example_code() {
+        let links = extract_graph_links(
+            "~~~md\n[[example]]\n~~~\n`[[inline]]` [[real|label]]\n    [[indent]]\n[[end]]",
+        );
+        assert_eq!(links, vec!["real", "end"]);
+    }
+
+    #[test]
     fn graph_links_include_frontmatter_related_and_dedupe_body_links() {
         let links = extract_graph_links("---\nrelated: [foo, \"[[bar]]\"]\n---\n# Page\n[[foo]]");
         assert_eq!(links, vec!["bar", "foo"]);
@@ -2259,6 +2316,30 @@ mod tests {
     }
 
     #[test]
+    fn graph_search_ignores_ambiguous_stems_and_prioritizes_paths() {
+        let mut pages = BTreeMap::new();
+        for path in ["wiki/start.md", "wiki/a/same.md", "wiki/b/same.md", "wiki/z.md"] {
+            pages.insert(
+                path.to_string(),
+                GraphPage {
+                    path: path.to_string(),
+                    title: "a/same".to_string(),
+                    content: String::new(),
+                    links: vec![],
+                },
+            );
+        }
+        for (link, count) in [("same", 0), ("./wiki/a/same.MD#part", 1), ("a/same", 1)] {
+            pages.get_mut("wiki/start.md").unwrap().links = vec![link.to_string()];
+            let mut hits = vec![result("wiki/start.md")];
+            assert_eq!(blend_graph_results(&mut hits, &pages, 5, 0, false), count);
+            if count == 1 {
+                assert_eq!(hits[1].path, "wiki/a/same.md");
+            }
+        }
+    }
+
+    #[test]
     fn graph_ranking_is_a_stable_prefix_for_every_limit() {
         let mut pages = BTreeMap::new();
         let mut hits = Vec::new();
@@ -2534,7 +2615,7 @@ mod tests {
         write_page(
             &root,
             "wiki/concepts/current.md",
-            "[[wiki/concepts/target.md]] [[target#section]]",
+            "[[wiki/concepts/target.md]] [[target#section]] [[concepts/target]] [[./concepts/target#part|label]]",
         );
         write_page(&root, "wiki/concepts/target.md", "# Target");
         write_page(&root, "wiki/concepts/not-markdown.txt", "text");
@@ -2549,8 +2630,7 @@ mod tests {
             links.outgoing[0].path.as_deref(),
             Some("wiki/concepts/target.md")
         );
-        assert_eq!(links.missing.len(), 1);
-        assert_eq!(links.missing[0].title, "target#section");
+        assert!(links.missing.is_empty());
 
         let error = get_page_links_inner(
             root.to_str().unwrap(),

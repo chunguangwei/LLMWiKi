@@ -164,3 +164,25 @@ describe("buildRetrievalGraph", () => {
     expect([...graph.nodes.values()].every((node) => node.inLinks.size === 0)).toBe(true)
   })
 })
+
+it("resolves folder targets, ignores code samples and parses source names as YAML", async () => {
+  listDirectory.mockResolvedValue(["a/Topic.md", "b/Topic.md", "source.md", "other.md"].map(path => ({
+    name: path.split("/").pop(), path: "/project/wiki/" + path, is_dir: false,
+  })))
+  readFile.mockImplementation(async (path: string) => path.endsWith("source.md")
+    ? '---\r\nsources: ["a,b].pdf"]\r\nrelated: ["wiki/b/Topic.md"]\r\n---\r\n[[a/topic#Heading|test]] `[[other]]`'
+    : "")
+  const graph = await buildRetrievalGraph("/project", 12)
+  expect(graph.nodes.get("source")?.outLinks).toEqual(new Set(["a/Topic", "b/Topic"]))
+  expect(graph.nodes.get("source")?.sources).toEqual(["a,b].pdf"])
+})
+
+it("shares concurrent reads and never caches a partial snapshot", async () => {
+  listDirectory.mockResolvedValue(files("/project", 2))
+  readFile.mockRejectedValueOnce(new Error("temporary")).mockResolvedValue("# Readable")
+  const [first, second] = await Promise.all([buildRetrievalGraph("/project", 9), buildRetrievalGraph("/project", 9)])
+  expect(first).toBe(second)
+  expect(first.nodes.size).toBe(1)
+  expect((await buildRetrievalGraph("/project", 9)).nodes.size).toBe(2)
+  expect(listDirectory).toHaveBeenCalledTimes(2)
+})

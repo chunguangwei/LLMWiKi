@@ -1,6 +1,7 @@
 import { readFile, listDirectory } from "@/commands/fs"
 import type { FileNode } from "@/types/wiki"
-import { normalizePath } from "@/lib/path-utils"
+import { mapMarkdownProse } from "./markdown-prose"
+import { getRelativePath, normalizePath } from "@/lib/path-utils"
 import { parseFrontmatter } from "@/lib/frontmatter"
 
 // ---------------------------------------------------------------------------
@@ -60,7 +61,7 @@ function flattenMdFiles(nodes: readonly FileNode[]): FileNode[] {
   for (const node of nodes) {
     if (node.is_dir && node.children) {
       files.push(...flattenMdFiles(node.children))
-    } else if (!node.is_dir && node.name.endsWith(".md")) {
+    } else if (!node.is_dir && /\.md$/i.test(node.name)) {
       files.push(node)
     }
   }
@@ -84,110 +85,60 @@ async function mapWithConcurrency<T, R>(
   return results
 }
 
-function fileNameToId(fileName: string): string {
-  return fileName.replace(/\.md$/, "")
-}
-
-function extractFrontmatter(content: string): { title: string; type: string; sources: string[]; related: string[] } {
-  const fmMatch = content.match(/^---\n([\s\S]*?)\n---/)
-  const fm = fmMatch ? fmMatch[1] : ""
-
-  const titleMatch = fm.match(/^title:\s*["']?(.+?)["']?\s*$/m)
-  const typeMatch = fm.match(/^type:\s*["']?(.+?)["']?\s*$/m)
-
-  // Parse sources array from YAML frontmatter
-  const sources: string[] = []
-  const related: string[] = []
-  const sourcesBlockMatch = fm.match(/^sources:\s*\n((?:\s+-\s+.+\n?)*)/m)
-  if (sourcesBlockMatch) {
-    const lines = sourcesBlockMatch[1].split("\n")
-    for (const line of lines) {
-      const itemMatch = line.match(/^\s+-\s+["']?(.+?)["']?\s*$/)
-      if (itemMatch) {
-        sources.push(itemMatch[1])
-      }
-    }
-  } else {
-    // Single-line: sources: ["a.pdf", "b.pdf"] or sources: [a.pdf]
-    const inlineMatch = fm.match(/^sources:\s*\[([^\]]*)\]/m)
-    if (inlineMatch) {
-      const items = inlineMatch[1].split(",")
-      for (const item of items) {
-        const trimmed = item.trim().replace(/^["']|["']$/g, "")
-        if (trimmed) sources.push(trimmed)
-      }
-    }
-  }
-
-  const parsedRelated = parseFrontmatter(content).frontmatter?.related
-  if (Array.isArray(parsedRelated)) {
-    for (const item of parsedRelated) {
-      if (typeof item !== "string") continue
-      const normalized = item
-        .trim()
-        .replace(/^\[\[|\]\]$/g, "")
-        .split("|")[0]
-        .split("#")[0]
-        .replace(/\\/g, "/")
-        .split("/")
-        .pop()
-        ?.replace(/\.md$/i, "") ?? ""
-      if (normalized) related.push(normalized)
-    }
-  }
-
-  let title = titleMatch ? titleMatch[1].trim() : ""
-  if (!title) {
-    const headingMatch = content.match(/^#\s+(.+)$/m)
-    title = headingMatch ? headingMatch[1].trim() : ""
-  }
-
-  return {
-    title,
-    type: typeMatch ? typeMatch[1].trim().toLowerCase() : "other",
-    sources,
-    related,
-  }
-}
-
-function extractWikilinks(content: string): string[] {
+function extractWikilinks(body: string): string[] {
   const links: string[] = []
-  const regex = new RegExp(WIKILINK_REGEX.source, "g")
-  let match: RegExpExecArray | null
-  while ((match = regex.exec(content)) !== null) {
-    links.push(match[1].trim())
-  }
+  mapMarkdownProse(body, text => {
+    for (const match of text.matchAll(WIKILINK_REGEX)) links.push(match[1].trim())
+    return text
+  })
   return links
-}
-
-interface TargetResolver {
-  readonly nodeIds: ReadonlySet<string>
-  readonly aliases: ReadonlyMap<string, string>
 }
 
 function normalizeLinkKey(value: string): string {
   return value.toLowerCase().replace(/\s+/g, "-")
 }
 
-function buildTargetResolver(nodeIds: ReadonlySet<string>): TargetResolver {
+// Only collisions need a path-based ID. Keep paths as lookup keys even when
+// the public node ID is a short stem, so explicit links never lose context.
+function indexTargets(pages: { id: string; path: string; type: string }[], root: string) {
+  const counts = new Map<string, number>()
+  for (const page of pages) counts.set(page.id, (counts.get(page.id) ?? 0) + 1)
+  const exact = new Map<string, string>()
   const aliases = new Map<string, string>()
-  for (const id of nodeIds) {
-    const normalized = normalizeLinkKey(id)
-    // Preserve the original directory-listing order for alias collisions.
-    if (!aliases.has(normalized)) aliases.set(normalized, id)
+  const visible = new Map<string, string | null>()
+  for (const page of pages) {
+    const stem = page.id
+    const path = getRelativePath(page.path, root).replace(/\.md$/i, "")
+    if (counts.get(stem)! > 1) page.id = path
+    for (const key of [page.id, path]) {
+      exact.set(key, page.id)
+      const alias = normalizeLinkKey(key)
+      if (!aliases.has(alias)) aliases.set(alias, page.id)
+    }
+    if (page.type !== "query") {
+      const key = normalizeLinkKey(stem)
+      visible.set(key, visible.has(key) ? null : page.id)
+    }
   }
-  return { nodeIds, aliases }
+  return (raw: string) => {
+    const key = normalizePath(raw.trim().replace(/^\[\[|\]\]$/g, "").split(/[|#]/, 1)[0].trim())
+      .replace(/^\.\//, "").replace(/^wiki\//i, "").replace(/\.md$/i, "")
+    if (!key) return null
+    return exact.get(key) ?? aliases.get(normalizeLinkKey(key)) ??
+      (key.includes("/") ? null : visible.get(normalizeLinkKey(key)) ?? null)
+  }
 }
 
-function resolveTarget(raw: string, resolver: TargetResolver): string | null {
-  if (resolver.nodeIds.has(raw)) return raw
-  return resolver.aliases.get(normalizeLinkKey(raw)) ?? null
-}
+// Reuse the same neighbor set for every edge incident to a hub.
+const neighborCache = new WeakMap<RetrievalNode, ReadonlySet<string>>()
 
 function getNeighbors(node: RetrievalNode): ReadonlySet<string> {
+  const cached = neighborCache.get(node)
+  if (cached) return cached
   const neighbors = new Set<string>()
   for (const id of node.outLinks) neighbors.add(id)
   for (const id of node.inLinks) neighbors.add(id)
+  neighborCache.set(node, neighbors)
   return neighbors
 }
 
@@ -199,27 +150,41 @@ function getNodeDegree(node: RetrievalNode): number {
 // Core API
 // ---------------------------------------------------------------------------
 
+const pendingGraphs = new Map<string, Promise<RetrievalGraph>>()
+
 export async function buildRetrievalGraph(
   projectPath: string,
-  dataVersion: number = 0,
+  dataVersion = 0,
+  mode: "cached" | "refresh" | "uncached" = "cached",
 ): Promise<RetrievalGraph> {
-  const normalizedProjectPath = normalizePath(projectPath)
-  // Return cached if version matches
-  const cachedGraph = cachedGraphs.get(normalizedProjectPath)
-  if (cachedGraph?.dataVersion === dataVersion) {
-    return cachedGraph
+  const root = normalizePath(projectPath)
+  const cache = mode !== "uncached"
+  if (mode === "refresh") {
+    cachedGraphs.delete(root)
+    pendingGraphs.delete(JSON.stringify([root, dataVersion]))
   }
-
-  const wikiRoot = `${normalizedProjectPath}/wiki`
-  let tree: FileNode[]
+  const cached = cachedGraphs.get(root)
+  if (cache && cached?.dataVersion === dataVersion) return cached
+  const key = JSON.stringify([root, cache ? dataVersion : null])
+  const pending = pendingGraphs.get(key)
+  if (pending) return pending
+  const build = readGraph(root, dataVersion)
+  pendingGraphs.set(key, build)
   try {
-    tree = await listDirectory(wikiRoot)
-  } catch {
-    const emptyGraph: RetrievalGraph = { nodes: new Map(), dataVersion }
-    cacheRetrievalGraph(normalizedProjectPath, emptyGraph)
-    return emptyGraph
+    const graph = await build
+    if (cache && pendingGraphs.get(key) === build && !graph.incomplete &&
+        (cachedGraphs.get(root)?.dataVersion ?? -Infinity) <= dataVersion) {
+      cacheRetrievalGraph(root, graph)
+    }
+    return graph
+  } finally {
+    if (pendingGraphs.get(key) === build) pendingGraphs.delete(key)
   }
+}
 
+async function readGraph(normalizedProjectPath: string, dataVersion: number) {
+  const wikiRoot = `${normalizedProjectPath}/wiki`
+  const tree = await listDirectory(wikiRoot)
   const mdFiles = flattenMdFiles(tree)
 
   // First pass: read all files and build raw node data
@@ -230,7 +195,6 @@ export async function buildRetrievalGraph(
     path: string
     sources: string[]
     rawLinks: string[]
-    fileName: string
   }
 
   const parsedFiles = await mapWithConcurrency<FileNode, RawNode | null>(
@@ -239,15 +203,18 @@ export async function buildRetrievalGraph(
     async (file) => {
       try {
         const content = await readFile(file.path)
-        const fm = extractFrontmatter(content)
+        const { frontmatter: fm, body } = parseFrontmatter(content)
+        const title = typeof fm?.title === "string" ? fm.title.trim() : ""
+        const type = typeof fm?.type === "string" ? fm.type.trim().toLowerCase() : ""
+        const id = file.name.replace(/\.md$/i, "")
+        const related = Array.isArray(fm?.related) ? fm.related : fm?.related ? [fm.related] : []
         return {
-          id: fileNameToId(file.name),
-          title: fm.title || file.name.replace(/\.md$/, "").replace(/-/g, " "),
-          type: fm.type,
+          id,
+          title: title || body.match(/^#\s+(.+)$/m)?.[1].trim() || id.replace(/-/g, " "),
+          type: type || "other",
           path: file.path,
-          sources: fm.sources,
-          rawLinks: Array.from(new Set([...extractWikilinks(content), ...fm.related])),
-          fileName: file.name,
+          sources: Array.isArray(fm?.sources) ? fm.sources : fm?.sources ? [fm.sources] : [],
+          rawLinks: [...extractWikilinks(body), ...related],
         }
       } catch {
         return null
@@ -256,8 +223,8 @@ export async function buildRetrievalGraph(
   )
   const rawNodes = parsedFiles.filter((node): node is RawNode => node !== null)
 
+  const resolveTarget = indexTargets(rawNodes, wikiRoot)
   const nodeIds = new Set(rawNodes.map((n) => n.id))
-  const targetResolver = buildTargetResolver(nodeIds)
 
   // Second pass: resolve links and build graph nodes
   const outLinksMap = new Map<string, Set<string>>()
@@ -270,7 +237,7 @@ export async function buildRetrievalGraph(
 
   for (const raw of rawNodes) {
     for (const linkTarget of raw.rawLinks) {
-      const resolvedId = resolveTarget(linkTarget, targetResolver)
+      const resolvedId = resolveTarget(linkTarget)
       if (resolvedId === null || resolvedId === raw.id) continue
       outLinksMap.get(raw.id)!.add(resolvedId)
       inLinksMap.get(resolvedId)!.add(raw.id)
@@ -291,9 +258,7 @@ export async function buildRetrievalGraph(
     })
   }
 
-  const graph: RetrievalGraph = { nodes, dataVersion }
-  cacheRetrievalGraph(normalizedProjectPath, graph)
-  return graph
+  return { nodes, dataVersion, incomplete: rawNodes.length !== mdFiles.length }
 }
 
 function cacheRetrievalGraph(projectPath: string, graph: RetrievalGraph): void {
@@ -328,9 +293,10 @@ export function calculateRelevance(
   // Signal 3: Common neighbors - Adamic-Adar (weight 1.5)
   const neighborsA = getNeighbors(nodeA)
   const neighborsB = getNeighbors(nodeB)
+  const [small, large] = neighborsA.size <= neighborsB.size ? [neighborsA, neighborsB] : [neighborsB, neighborsA]
   let adamicAdar = 0
-  for (const neighborId of neighborsA) {
-    if (neighborsB.has(neighborId)) {
+  for (const neighborId of small) {
+    if (large.has(neighborId)) {
       const neighbor = graph.nodes.get(neighborId)
       if (neighbor) {
         const degree = getNodeDegree(neighbor)
@@ -369,5 +335,6 @@ export function getRelatedNodes(
 }
 
 export function clearGraphCache(): void {
+  pendingGraphs.clear()
   cachedGraphs.clear()
 }
