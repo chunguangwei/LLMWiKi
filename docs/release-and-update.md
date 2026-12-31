@@ -6,9 +6,11 @@
 
 ## 当前发布记录
 
-2026-12-31 发布的 [v0.9.9](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.9) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.9.md)。
+2026-12-31 发布的 [v0.9.10](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.10) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.10.md)。
 
 ### 历史版本
+
+2026-12-31 发布的 [v0.9.9](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.9) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.9.md)。
 
 2026-12-30 发布的 [v0.9.8](https://github.com/chunguangwei/LLMWiKi/releases/tag/v0.9.8) 已完成三平台测试、四平台打包、更新清单核对和本机缓存清理，详见[发布记录](release-0.9.8.md)。
 
