@@ -44,7 +44,7 @@ function trimTrailingSlash(path: string): string {
 }
 
 function comparePath(path: string): string {
-  return /^[a-zA-Z]:/.test(path) ? path.toLowerCase() : path
+  return /^(?:[a-zA-Z]:|\/\/)/.test(path) ? path.toLowerCase() : path
 }
 
 function isInsideProject(path: string, projectPath: string): boolean {
@@ -80,7 +80,15 @@ function collapsePath(p: string): string {
       out.push(seg)
     }
   }
-  return (isAbsolute ? "/" : "") + out.join("/")
+  return (p.startsWith("//") ? "//" : isAbsolute ? "/" : "") + out.join("/")
+}
+
+/** Both extraction and preview resolve local paths against the same project boundary. */
+export function localProjectImagePath(project: string, directory: string, path: string): string | null {
+  const normalized = normalizePath(path)
+  const base = /^(?:\/|[a-z]:)/i.test(normalized) ? normalized : normalizePath(directory) + "/" + normalized
+  const absolute = collapsePath(base)
+  return isInsideProject(absolute, project) ? absolute : null
 }
 
 /**
@@ -115,13 +123,13 @@ export function resolveMarkdownImageSrc(
   // file read through Tauri's asset server. External web URLs still pass
   // through via PASSTHROUGH_RE above.
   if (isAbsolute) {
-    const absolute = collapsePath(normalizePath(decodePathSrc(rawSrc)))
+    const absolute = collapsePath(normalizePath(decodePathSrc(rawSrc.split(/[?#]/, 1)[0])))
     return isInsideProject(absolute, pp) ? convertFileSrc(absolute) : rawSrc
   }
 
   // Strip a leading `./` for cleanliness; treat `media/foo.png` and
   // `./media/foo.png` identically.
-  const stripped = rawSrc.replace(/^\.\//, "")
+  const stripped = normalizePath(rawSrc.split(/[?#]/, 1)[0]).replace(/^\.\//, "")
 
   // Decode percent-encoding BEFORE assembling the filesystem path.
   // ReactMarkdown / remark normalize image URLs and percent-encode
@@ -137,7 +145,7 @@ export function resolveMarkdownImageSrc(
   // that case we keep the raw value rather than crash the renderer.
   const cleaned = decodePathSrc(stripped)
 
-  // Generated-wiki convention takes precedence: ingest normally emits
+  // Within wiki/ and for context-free previews, ingest normally emits
   // embedded images as `media/<source-slug>/img-N.png` — a path
   // relative to the project's `wiki/` ROOT. Source-summary pages are
   // written one level deeper (`wiki/sources/*.md`), so we persist those
@@ -157,13 +165,16 @@ export function resolveMarkdownImageSrc(
   // right place. We normalize the dir to be project-absolute first
   // (it may arrive as absolute or as a project-relative path), then
   // collapse `..`/`.` segments.
-  if (currentFileDir && !isGeneratedMediaRef) {
+  if (currentFileDir) {
     const dir = normalizePath(currentFileDir)
     const dirIsAbsolute =
       dir.startsWith("/") || /^[a-zA-Z]:/.test(dir) || dir.startsWith("\\\\")
     const baseDir = dirIsAbsolute ? dir : `${pp}/${dir}`
-    const absolute = collapsePath(`${baseDir.replace(/\/+$/, "")}/${cleaned}`)
-    return isInsideProject(absolute, pp) ? convertFileSrc(absolute) : rawSrc
+    // Imported notes often have a sibling media/ directory of their own.
+    if (!isGeneratedMediaRef || !isInsideProject(baseDir, trimTrailingSlash(pp) + "/wiki")) {
+      const absolute = localProjectImagePath(pp, baseDir, cleaned)
+      return absolute ? convertFileSrc(absolute) : rawSrc
+    }
   }
 
   // Fallback: resolve as wiki-root-relative. Image references in

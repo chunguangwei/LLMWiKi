@@ -65,7 +65,7 @@ export function normalizeSourceWatchConfig(config?: Partial<SourceWatchConfig> |
   const includeExtensions = normalizeExtensions(
     config?.includeExtensions ?? DEFAULT_SOURCE_WATCH_CONFIG.includeExtensions,
   )
-  const usesLegacyDefaults = includeExtensions.length === LEGACY_DEFAULT_INCLUDE_EXTENSIONS.length
+  const usesLegacyDefaults = !config?.extensionDefaultsVersion && includeExtensions.length === LEGACY_DEFAULT_INCLUDE_EXTENSIONS.length
     && LEGACY_DEFAULT_INCLUDE_EXTENSIONS.every((extension) => includeExtensions.includes(extension))
   return {
     enabled: config?.enabled ?? DEFAULT_SOURCE_WATCH_CONFIG.enabled,
@@ -74,6 +74,7 @@ export function normalizeSourceWatchConfig(config?: Partial<SourceWatchConfig> |
       config?.persistExtractedMarkdown ?? DEFAULT_SOURCE_WATCH_CONFIG.persistExtractedMarkdown,
     parsingConcurrency,
     ingestConcurrency,
+    extensionDefaultsVersion: 1,
     includeExtensions: usesLegacyDefaults
       ? [...includeExtensions, ...SOURCE_IMAGE_EXTENSIONS]
       : includeExtensions,

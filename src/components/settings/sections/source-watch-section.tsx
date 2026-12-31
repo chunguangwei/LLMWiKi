@@ -236,7 +236,7 @@ export function SourceWatchSection({ draft, setDraft, projectReady }: Props) {
           <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
             {t("settings.sections.sourceWatch.fileTypesDescription", {
               defaultValue:
-                "Document types are enabled by default. Media, binaries, source code, and config-like formats stay off unless selected.",
+                "Common documents and PNG, JPG and JPEG images are enabled by default. Keep at least one type selected or turn off folder monitoring.",
             })}
           </p>
         </div>
@@ -257,7 +257,7 @@ export function SourceWatchSection({ draft, setDraft, projectReady }: Props) {
                       type="checkbox"
                       checked={selected.has(ext)}
                       onChange={(event) => toggleExtension(ext, event.target.checked)}
-                      disabled={!projectReady || !config.enabled}
+                      disabled={!projectReady || !config.enabled || (selected.size === 1 && selected.has(ext))}
                       className="h-3.5 w-3.5"
                     />
                     <span>.{ext}</span>

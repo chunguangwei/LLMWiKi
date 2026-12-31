@@ -48,24 +48,30 @@ export async function startProjectFileSync(
   project: WikiProject,
   sourceWatchConfig?: SourceWatchConfig,
 ): Promise<void> {
-  await stopProjectFileSync()
-  const seq = ++startSeq
+  const stopping = stopProjectFileSync()
+  const seq = startSeq
+  await stopping
+  if (seq !== startSeq) return
   activeSourceWatchConfig = normalizeSourceWatchConfig(sourceWatchConfig)
   useFileSyncStore.getState().setRunning(true)
   useFileSyncStore.getState().setLastError(null)
 
-  unlistenQueue = await listen<FileSyncPayload>("file-sync://queue-updated", (event) => {
-    if (event.payload.projectId !== useWikiStore.getState().project?.id) return
-    useFileSyncStore.getState().setTasks(event.payload.tasks)
-  })
-
-  unlistenChanged = await listen<FileSyncPayload>("file-sync://changed", (event) => {
-    const current = useWikiStore.getState().project
-    if (!current || event.payload.projectId !== current.id) return
-    scheduleRefreshAfterFileChanges(event.payload.tasks)
-  })
-
   try {
+    const queueListener = await listen<FileSyncPayload>("file-sync://queue-updated", (event) => {
+      if (seq !== startSeq || event.payload.projectId !== useWikiStore.getState().project?.id) return
+      useFileSyncStore.getState().setTasks(event.payload.tasks)
+    })
+    if (seq !== startSeq) return queueListener()
+    unlistenQueue = queueListener
+
+    const changeListener = await listen<FileSyncPayload>("file-sync://changed", (event) => {
+      const current = useWikiStore.getState().project
+      if (seq !== startSeq || !current || event.payload.projectId !== current.id) return
+      scheduleRefreshAfterFileChanges(event.payload.tasks)
+    })
+    if (seq !== startSeq) return changeListener()
+    unlistenChanged = changeListener
+
     const result = await startProjectFileWatcher(project.id, normalizePath(project.path), activeSourceWatchConfig)
     if (seq !== startSeq || project.id !== useWikiStore.getState().project?.id) return
     const startupChangedTasks = mergeChangeTasks([
@@ -85,6 +91,7 @@ export async function startProjectFileSync(
       await processFileChangeBatch(project, paths, startupChangedTasks)
     }
   } catch (err) {
+    if (seq !== startSeq) return
     unlistenQueue?.()
     unlistenChanged?.()
     unlistenQueue = null
@@ -190,11 +197,12 @@ export async function rescanProjectFileSync(
   const result = await rescanProjectFiles(project.id, normalizePath(project.path), config)
   if (useWikiStore.getState().project?.id !== project.id) return
   useFileSyncStore.getState().setTasks(result.queue.tasks)
+  useFileSyncStore.getState().setLastError(null)
 
   if (useWikiStore.getState().project?.id !== project.id) return
   if (result.changedTasks.length > 0) {
     const paths = [...new Set(result.changedTasks.map((task) => task.path))]
-    await processFileChangeBatch(project, paths, result.changedTasks)
+    await processFileChangeBatch(project, paths, result.changedTasks, config, true, true)
   } else {
     await refreshAfterFileChanges(project, [])
   }
@@ -246,6 +254,7 @@ async function processFileChangeBatch(
   tasks: FileChangeTask[],
   sourceWatchConfig: SourceWatchConfig = activeSourceWatchConfig,
   refreshActiveProject = true,
+  manual = false,
 ): Promise<void> {
   for (const task of tasks) {
     handledChangeTaskKeys.add(changeTaskKey(task))
@@ -262,8 +271,17 @@ async function processFileChangeBatch(
   const movedTaskIds = await migrateUnchangedSourceMoves(project, tasks)
   const remainingTasks = tasks.filter((task) => !movedTaskIds.has(task.id))
   await cleanupDeletedFiles(project, remainingTasks)
-  await enqueueRawSourceChanges(project, remainingTasks, sourceWatchConfig, refreshActiveProject)
-  if (refreshActiveProject) await refreshAfterFileChanges(project, paths)
+  try {
+    await enqueueRawSourceChanges(project, remainingTasks, sourceWatchConfig, refreshActiveProject)
+  } catch (err) {
+    for (const task of remainingTasks) handledChangeTaskKeys.delete(changeTaskKey(task))
+    if (refreshActiveProject && useWikiStore.getState().project?.id === project.id) {
+      useFileSyncStore.getState().setLastError(String(err))
+    }
+    if (manual) throw err
+  } finally {
+    if (refreshActiveProject) await refreshAfterFileChanges(project, paths)
+  }
 }
 
 async function migrateUnchangedSourceMoves(
@@ -314,21 +332,28 @@ async function migrateUnchangedSourceMoves(
 async function refreshAfterFileChanges(project: WikiProject, relativePaths: string[]): Promise<void> {
   const pp = normalizePath(project.path)
   const store = useWikiStore.getState()
+  if (store.project?.id !== project.id) return
+  const stillSelected = () => {
+    const current = useWikiStore.getState()
+    return current.project === store.project && current.selectedFile === store.selectedFile &&
+      current.fileContent === store.fileContent && current.externalPreview === store.externalPreview
+  }
   await refreshProjectFileTree(pp, {
     projectId: project.id,
     bumpDataVersion: true,
   })
 
   const selected = store.selectedFile ? normalizePath(store.selectedFile) : null
-  if (!selected) return
+  if (!selected || !stillSelected()) return
 
   const selectedRel = selected.startsWith(`${pp}/`) ? selected.slice(pp.length + 1) : selected
   if (!relativePaths.includes(selectedRel)) return
 
   try {
     const content = await readFile(selected)
-    useWikiStore.getState().setFileContent(content)
+    if (stillSelected()) useWikiStore.getState().setFileContent(content)
   } catch {
+    if (!stillSelected()) return
     useWikiStore.getState().setSelectedFile(null)
     useWikiStore.getState().setFileContent("")
   }
@@ -370,13 +395,14 @@ async function enqueueRawSourceChanges(
     }
   } catch (err) {
     console.error("[file-sync] failed to enqueue raw source ingest:", err)
-    if (!activeProject) {
-      try {
-        await invalidateProjectFileSnapshotPaths(project.path, paths)
-      } catch (invalidateErr) {
-        console.error("[file-sync] failed to schedule background ingest retry:", invalidateErr)
-      }
+    // The native scanner has already recorded these paths as unchanged.
+    // Invalidate failed submissions so the next scan can rediscover them.
+    try {
+      await invalidateProjectFileSnapshotPaths(project.path, paths)
+    } catch (invalidateErr) {
+      console.error("[file-sync] failed to schedule ingest retry:", invalidateErr)
     }
+    throw err
   }
 }
 

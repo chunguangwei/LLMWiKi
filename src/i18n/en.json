@@ -950,7 +950,7 @@
         "ingestConcurrencyDescription": "Prepare this many sources in parallel. Wiki writes remain ordered. Higher values use more LLM capacity and memory.",
         "noProject": "Open a project to change this project-level setting.",
         "fileTypes": "Allowed file types",
-        "fileTypesDescription": "Document types are enabled by default. Media, binaries, source code, and config-like formats stay off unless selected.",
+        "fileTypesDescription": "Common documents and PNG, JPG and JPEG images are enabled by default. Keep at least one type selected or turn off folder monitoring.",
         "exclusions": "Exclusions and limits",
         "maxSize": "Maximum auto-ingest file size (MB)",
         "excludeDirs": "Excluded folders",

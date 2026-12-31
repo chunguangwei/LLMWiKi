@@ -19,6 +19,14 @@ describe("source watch all-projects persistence", () => {
     save.mockClear()
   })
 
+  it("respects explicitly deselected image types after reopening", async () => {
+    const { loadSourceWatchConfig, saveSourceWatchConfig } = await import("./project-store")
+    const { DEFAULT_SOURCE_WATCH_CONFIG } = await import("./source-watch-config")
+    const includeExtensions = DEFAULT_SOURCE_WATCH_CONFIG.includeExtensions.filter(ext => !["jpg", "jpeg", "png"].includes(ext))
+    await saveSourceWatchConfig({ ...DEFAULT_SOURCE_WATCH_CONFIG, includeExtensions }, "A")
+    expect((await loadSourceWatchConfig("A")).includeExtensions).toEqual(includeExtensions)
+  })
+
   it("defaults off and round-trips the global option", async () => {
     const {
       loadSourceWatchAllProjects,

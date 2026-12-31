@@ -13,6 +13,9 @@
  * captioning lands, the same helper grows a `caption` field per
  * image and the markdown line uses that instead.
  */
+import { mapMarkdownProse } from "./markdown-prose"
+import { findImageReferences, imagePathForMarkdown, rawImageDestination } from "./markdown-image-refs"
+import { localProjectImagePath } from "./markdown-image-resolver"
 import { invoke } from "@tauri-apps/api/core"
 import { copyFile, createDirectory, fileExists, readFileAsBase64 } from "@/commands/fs"
 import { getFileName, normalizePath } from "@/lib/path-utils"
@@ -114,8 +117,8 @@ export function findLocalMarkdownImageRefs(markdown: string): string[] {
   const seen = new Set<string>()
 
   const add = (raw: string) => {
-    const ref = cleanMarkdownImageRef(raw.split("#")[0].split("|")[0])
-    if (!ref || isRemoteOrDataImageRef(ref)) return
+    const ref = cleanMarkdownImageRef(raw.split(/[?#|]/, 1)[0])
+    if (!ref || isRemoteOrDataImageRef(ref) || normalizePath(ref).startsWith("//")) return
     const ext = getFileName(ref).split(".").pop()?.toLowerCase() ?? ""
     if (!MARKDOWN_IMAGE_EXTS.has(ext)) return
     const key = normalizePath(ref)
@@ -124,14 +127,17 @@ export function findLocalMarkdownImageRefs(markdown: string): string[] {
     refs.push(ref)
   }
 
-  for (const match of markdown.matchAll(/!\[\[([^\]]+)\]\]/g)) {
-    add(match[1] ?? "")
-  }
-
-  for (const match of markdown.matchAll(/!\[[^\]]*]\(([^)\s]+)(?:\s+["'][^"']*["'])?\)/g)) {
-    add(match[1] ?? "")
-  }
-
+  mapMarkdownProse(markdown, text => {
+    const matches = [...text.matchAll(/(?<!\\)!\[\[([^\]\n]+)\]\]/g)]
+      .map(match => ({ index: match.index, path: match[1] }))
+    for (const ref of findImageReferences(text)) {
+      if (text[ref.index - 1] !== "\\") {
+        matches.push({ index: ref.index, path: rawImageDestination(ref.destination) })
+      }
+    }
+    for (const match of matches.sort((a, b) => a.index - b.index)) add(match.path)
+    return text
+  })
   return refs
 }
 
@@ -238,18 +244,17 @@ export async function extractAndSaveMarkdownImages(
     return []
   }
 
+  const copied = new Set<string>()
   for (const ref of refs) {
-    const abs = normalizePath(
-      ref.startsWith("/") || /^[a-zA-Z]:/.test(ref) || ref.startsWith("\\\\")
-        ? ref
-        : `${sourceDir}/${ref}`,
-    )
+    const abs = localProjectImagePath(pp, sourceDir, ref)
+    if (!abs || copied.has(abs)) continue
     try {
       if (!(await fileExists(abs))) continue
       const destName = uniqueDestName(images.length + 1, abs)
       const dest = `${destDir}/${destName}`
       await copyFile(abs, dest)
       const sha256 = await sha256OfFile(dest)
+      copied.add(abs)
       images.push({
         index: images.length + 1,
         mimeType: imageMimeType(dest),
@@ -334,7 +339,7 @@ export function buildImageMarkdownSection(
       // page number anyway.
       const caption = captionsBySha?.get(img.sha256)
       const alt = caption ? sanitize(caption) : ""
-      lines.push(`![${alt}](${img.relPath})`)
+      lines.push(`![${alt}](${imagePathForMarkdown(img.relPath)})`)
     }
     lines.push("")
   }

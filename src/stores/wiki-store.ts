@@ -288,6 +288,8 @@ export interface GeneralConfig {
 }
 
 interface SourceWatchConfig {
+  /** Distinguish explicit choices from the old defaults without image types. */
+  extensionDefaultsVersion?: number
   enabled: boolean
   autoIngest: boolean
   /** Keep extractor output in raw/parsed in addition to the internal cache. */

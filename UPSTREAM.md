@@ -279,3 +279,10 @@ git merge upstream/main
 - [#476](https://github.com/nashsu/llm_wiki/issues/476) 追查输出截断时发现维护工具的合并流程忽略了模型结束原因。收到截断标记、空白正文、缺失有效页头或取消信号时停止合并。无法仅凭格式判断模型是否完整保留了所有事实。
 - [#576](https://github.com/nashsu/llm_wiki/issues/576)、[#801](https://github.com/nashsu/llm_wiki/issues/801) 相关的维护合并路径原来只重定向裸名称。现按实际页面路径处理带目录、扩展名和章节的 Wiki 链接，保留别名和代码示例，索引纳入同一批备份。多个页面同名时拒绝自动选择。
 - 额外覆盖同时入队、取消后旧任务迟到、生成期间文件被改动、重写索引失败等场景。已写入部分文件后中断需要人工检查，单文件原子写入无法提供跨文件事务。
+
+## v0.9.9 后的历史问题复核
+
+- [#295](https://github.com/nashsu/llm_wiki/issues/295)、[#300](https://github.com/nashsu/llm_wiki/issues/300) 本分支默认复制 PNG、JPG 和 JPEG，但原始笔记的 media/ 路径可能被错误解析到 wiki/media/。现按笔记目录解析本地图片，摄入与视觉描述共用 Markdown 目标解析，支持空格、括号、标题和编码字符。跳过代码示例、远程地址和按路径判断超出项目目录的引用。该检查不解析符号链接。单独选择 Markdown 文件时仍不会自动遍历它所在的外部目录。
+- [#221](https://github.com/nashsu/llm_wiki/issues/221) 本分支已区分不同子目录中的同名文件。额外修复从两个位置导入同名顶层目录时覆盖旧资料的情况。手动重复导入会保留独立副本，沿用文件类型、大小及排除规则。
+- [#531](https://github.com/nashsu/llm_wiki/issues/531)、[#612](https://github.com/nashsu/llm_wiki/issues/612) 复现了入队抛错后扫描快照仍将文件视为已处理的问题。现在清除相关快照记录以便下次扫描，手动刷新会显示失败。停止监控后丢弃迟到的监听注册和读取结果。外部目录导入仍为一次复制，不会持续同步外部原目录。
+- [#223](https://github.com/nashsu/llm_wiki/issues/223)、[#735](https://github.com/nashsu/llm_wiki/issues/735) 现有用例已覆盖启用 XML 后重扫和独立图片导入。本次修复反向操作，避免显式取消图片格式后被当成旧默认配置升级。界面保留至少一个文件类型，避免空列表触发底层的不限类型语义。

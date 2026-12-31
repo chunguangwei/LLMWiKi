@@ -1,3 +1,4 @@
+import { withProjectLock } from "./project-mutex"
 import { resolveContainedSourcePath } from "@/lib/contained-source-path"
 import {
   copyFile,
@@ -393,12 +394,25 @@ export async function importSourceFolder(
   sourceWatchConfig?: SourceWatchConfig,
 ): Promise<SourceImportResult> {
   const pp = normalizePath(project.path)
-  const sourceRoot = normalizePath(selectedFolder)
+  const sourceRoot = stripTrailingSlash(selectedFolder)
   if (isProjectScopedImport(pp, sourceRoot)) {
     throw new Error("Cannot import the project folder or a folder inside the current project.")
   }
-  const folderName = getFileName(selectedFolder) || "imported"
-  const destDir = `${pp}/raw/sources/${folderName}`
+  // Reserve the entire tree together so relative attachment links survive
+  // collisions. A second folder import must not replace the first one.
+  const originalName = getFileName(sourceRoot) || "imported"
+  if (originalName === "." || originalName === "..") throw new Error("Invalid import folder")
+  const sourceFiles = flattenFiles(await listDirectory(selectedFolder, true))
+  let destDir = ""
+  const reserveDirectory = () => withProjectLock(pp + "\0folder-import", async () => {
+    const root = `${pp}/raw/sources`
+    let dest = `${root}/${originalName}`
+    for (let index = 2; await fileExists(dest, { strict: true }); index++) {
+      dest = `${root}/${originalName}-${index}`
+    }
+    await createDirectory(dest)
+    return dest
+  })
   const cfg = normalizeSourceWatchConfig(sourceWatchConfig)
   const maxBytes = cfg.maxFileSizeMb * 1024 * 1024
   const allowedFiles: string[] = []
@@ -407,13 +421,10 @@ export async function importSourceFolder(
   // legitimately want dotfolder notes. Config-like files under known
   // agent/tool config folders are still filtered before copy so API
   // keys / tool config do not enter ingest.
-  const sourceFiles = flattenFiles(await listDirectory(selectedFolder, true))
-
   for (const file of sourceFiles) {
     const relativeSourcePath = getRelativePath(file.path, sourceRoot)
     const displayName = relativeSourcePath || file.name
-    const destPath = `${destDir}/${relativeSourcePath}`
-    const relPath = `raw/sources/${folderName}/${relativeSourcePath}`
+    const relPath = `raw/sources/${originalName}/${relativeSourcePath}`
     if (isSensitiveConfigSourceFile(file.path)) {
       skipped.push({ name: displayName, reason: "sensitive-config" })
       continue
@@ -433,6 +444,8 @@ export async function importSourceFolder(
       continue
     }
     try {
+      if (!destDir) destDir = await reserveDirectory()
+      const destPath = resolveContainedSourcePath(destDir, relativeSourcePath)
       const parent = parentPath(destPath)
       if (parent) await createDirectory(parent)
       await copyFile(file.path, destPath)
@@ -443,6 +456,7 @@ export async function importSourceFolder(
     }
   }
 
+  if (!allowedFiles.length) return { imported: [], skipped }
   const naturallyOrderedFiles = [...allowedFiles].sort((a, b) =>
     naturalCompare(getRelativePath(a, destDir), getRelativePath(b, destDir)),
   )
@@ -450,7 +464,7 @@ export async function importSourceFolder(
   if (hasUsableLlm(getTaskLlmConfig("ingest", llmConfig))) {
     await enqueueSourceIngest(project, naturallyOrderedFiles, llmConfig, {
       sourceRoot: destDir,
-      rootContext: folderName,
+      rootContext: getFileName(destDir),
       parsingConcurrency: cfg.parsingConcurrency,
     })
   }

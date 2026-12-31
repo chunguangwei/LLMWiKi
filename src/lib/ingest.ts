@@ -9,6 +9,7 @@ import {
   writeFile,
   listDirectory,
 } from "@/commands/fs"
+import { imagePathForMarkdown } from "./markdown-image-refs"
 import { streamChat } from "@/lib/llm-client"
 import type { LlmConfig, ReasoningConfig } from "@/stores/wiki-store"
 import { useWikiStore } from "@/stores/wiki-store"
@@ -71,7 +72,7 @@ function appendSavedImageRefsForCaption(content: string, images: SavedImage[]): 
   const refs = images
     .map((img) => img.relPath)
     .filter(Boolean)
-    .map((relPath) => `![](${relPath})`)
+    .map((relPath) => `![](${imagePathForMarkdown(relPath)})`)
   if (refs.length === 0) return content
   return `${content}\n\n## Referenced Local Images\n\n${refs.join("\n")}\n`
 }

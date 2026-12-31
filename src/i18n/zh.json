@@ -950,7 +950,7 @@
         "ingestConcurrencyDescription": "同时准备这些数量的原始资料，Wiki 写入仍会保持顺序。更高的数值会占用更多模型容量和内存。",
         "noProject": "打开项目后才能修改这个项目级设置。",
         "fileTypes": "允许的文件类型",
-        "fileTypesDescription": "常见文档类型默认开启。媒体、二进制、源码和配置类格式默认关闭，需要时再手动选择。",
+        "fileTypesDescription": "常见文档和 PNG、JPG、JPEG 图片默认开启。至少保留一种格式，或关闭资料文件夹监控。",
         "exclusions": "排除规则和限制",
         "maxSize": "自动提取的最大文件大小（MB）",
         "excludeDirs": "排除的文件夹",

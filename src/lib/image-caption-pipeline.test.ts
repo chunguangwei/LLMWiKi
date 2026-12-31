@@ -124,6 +124,13 @@ describe("findImageReferences (helper)", () => {
     }
   })
 
+  it("decodes local filename delimiters once and preserves URL semantics", () => {
+    const refs = __test.findImageReferences(
+      "![](media/plot%231.png) ![](media/plot%2523.png) ![](https://example.org/plot%231.png)",
+    )
+    expect(refs.map(ref => ref.url)).toEqual(["media/plot#1.png", "media/plot%23.png", "https://example.org/plot%231.png"])
+  })
+
   it("normalizes encoded spaces and escaped parentheses for filesystem access", () => {
     const refs = __test.findImageReferences(
       "![](media/figure%20one.png) ![](media/figure\\)two.png)",

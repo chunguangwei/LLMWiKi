@@ -235,6 +235,24 @@ describe("project file sync", () => {
     useFileSyncStore.getState().clear()
   })
 
+  it("disposes a late listener without starting the previous watcher", async () => {
+    const { startProjectFileSync, stopProjectFileSync } = await import("./project-file-sync")
+    const { useWikiStore } = await import("@/stores/wiki-store")
+    const project = { id: "A", name: "A", path: "/tmp/a" }
+    useWikiStore.getState().setProject(project)
+    const dispose = vi.fn(() => {})
+    let release!: () => void
+    const delayed = new Promise<void>(resolve => { release = resolve })
+    mocks.listen.mockImplementationOnce(async () => { await delayed; return dispose })
+    const start = startProjectFileSync(project)
+    await vi.waitFor(() => expect(mocks.listen).toHaveBeenCalledOnce())
+    await stopProjectFileSync()
+    release()
+    await start
+    expect(dispose).toHaveBeenCalledOnce()
+    expect(mocks.startProjectFileWatcher).not.toHaveBeenCalled()
+  })
+
   it("does not apply a stale start result after the active project changes", async () => {
     const { startProjectFileSync, stopProjectFileSync } = await import("@/lib/project-file-sync")
     const { useWikiStore } = await import("@/stores/wiki-store")
@@ -459,6 +477,43 @@ describe("project file sync", () => {
     await vi.advanceTimersByTimeAsync(250)
 
     expect(mocks.enqueueBatch).not.toHaveBeenCalled()
+  })
+
+  it("makes failed active-project enqueues eligible for the next manual rescan", async () => {
+    const { rescanProjectFileSync } = await import("./project-file-sync")
+    const { useWikiStore } = await import("@/stores/wiki-store")
+    const project = { id: "A", name: "A", path: "/tmp/a" }
+    useWikiStore.getState().setProject(project)
+    mocks.rescanProjectFiles.mockResolvedValueOnce({
+      queue: { version: 1, tasks: [] },
+      changedTasks: [{ id: "retry", projectId: "A", path: "raw/sources/manual.pdf", kind: "created",
+        status: "done", createdAt: 1, updatedAt: 1, retryCount: 0, needsRerun: false }],
+    })
+    mocks.enqueueBatch.mockRejectedValueOnce(new Error("queue unavailable"))
+    await expect(rescanProjectFileSync(project)).rejects.toThrow("queue unavailable")
+    expect(mocks.invalidateProjectFileSnapshotPaths).toHaveBeenCalledWith("/tmp/a", ["raw/sources/manual.pdf"])
+  })
+
+  it.each([false, true])("ignores a delayed preview read after selection changes (failed=%s)", async failed => {
+    const { rescanProjectFileSync } = await import("./project-file-sync")
+    const { useWikiStore } = await import("@/stores/wiki-store")
+    const project = { id: "A", name: "A", path: "/tmp/a" }
+    const store = useWikiStore.getState()
+    store.setProject(project)
+    store.openFileInPreview("/tmp/a/wiki/old.md", "old")
+    mocks.rescanProjectFiles.mockResolvedValueOnce({
+      queue: { version: 1, tasks: [] },
+      changedTasks: [{ id: "old", projectId: "A", path: "wiki/old.md", kind: "modified",
+        status: "done", createdAt: 1, updatedAt: 1, retryCount: 0, needsRerun: false }],
+    })
+    mocks.readFile.mockImplementationOnce(async () => {
+      store.openFileInPreview("/tmp/a/wiki/new.md", "new")
+      if (failed) throw new Error("gone")
+      return "stale"
+    })
+    await rescanProjectFileSync(project)
+    expect(useWikiStore.getState()).toMatchObject({ selectedFile: "/tmp/a/wiki/new.md", fileContent: "new" })
+    store.setSelectedFile(null)
   })
 
   it("manual rescan uses the same source ingest flow when the watcher is stopped", async () => {

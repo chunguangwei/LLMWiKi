@@ -491,7 +491,7 @@ export async function loadProjectFileSyncEnabled(projectId?: string): Promise<bo
 
 export async function saveSourceWatchConfig(config: SourceWatchConfig, projectId?: string): Promise<void> {
   const store = await getStore()
-  const normalized = normalizeSourceWatchConfig(config)
+  const normalized = normalizeSourceWatchConfig({ ...config, extensionDefaultsVersion: 1 })
   const existing = (await store.get<Record<string, SourceWatchConfig>>(SOURCE_WATCH_CONFIG_KEY)) ?? {}
   await store.set(SOURCE_WATCH_CONFIG_KEY, {
     ...existing,

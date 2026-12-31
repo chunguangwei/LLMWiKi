@@ -908,7 +908,7 @@
         "ingestConcurrencyDescription": "Prepara questo numero di fonti in parallelo. Le scritture nel wiki restano ordinate. Valori superiori usano più capacità del modello e memoria.",
         "noProject": "Apri un progetto per modificare questa impostazione di progetto.",
         "fileTypes": "Tipi di file consentiti",
-        "fileTypesDescription": "I tipi documento sono attivi per impostazione predefinita. Media, binari, codice sorgente e formati di configurazione restano disattivi se non selezionati.",
+        "fileTypesDescription": "I documenti comuni e le immagini PNG, JPG e JPEG sono attivi per impostazione predefinita. Seleziona almeno un formato o disattiva il monitoraggio.",
         "exclusions": "Esclusioni e limiti",
         "maxSize": "Dimensione massima dei file per l'elaborazione automatica (MB)",
         "excludeDirs": "Cartelle escluse",
