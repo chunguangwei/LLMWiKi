@@ -289,6 +289,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
       case "llm_wiki_graph": {
         await assertMcpEnabled()
         const scope = await resolveProjectScope(args)
+        if (args.edge_offset !== undefined && !Number.isSafeInteger(args.edge_offset)) {
+          throw new McpError(ErrorCode.InvalidParams, "edge_offset must be a non-negative integer")
+        }
         const graph = await client.graph(scope.id, {
           q: optionalStringArg(args.q),
           nodeType: optionalStringArg(args.node_type),

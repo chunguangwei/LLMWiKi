@@ -186,3 +186,13 @@ it("shares concurrent reads and never caches a partial snapshot", async () => {
   expect((await buildRetrievalGraph("/project", 9)).nodes.size).toBe(2)
   expect(listDirectory).toHaveBeenCalledTimes(2)
 })
+
+it("does not guess between duplicate stems with different capitalization", async () => {
+  listDirectory.mockResolvedValue(["a/Topic.md", "b/topic.md", "source.md"].map(path => ({
+    name: path.split("/").pop(), path: "/project/wiki/" + path, is_dir: false,
+  })))
+  readFile.mockImplementation(async (path: string) => path.endsWith("source.md")
+    ? "[[TOPIC]] [[wiki/b/Topic.md#part]]" : "")
+  const graph = await buildRetrievalGraph("/project", 13)
+  expect(graph.nodes.get("source")?.outLinks).toEqual(new Set(["topic"]))
+})

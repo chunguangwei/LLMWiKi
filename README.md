@@ -52,6 +52,10 @@
 - **Chrome Web Clipper** — one-click web page capture with auto-ingest into knowledge base
 - **Local HTTP API + MCP Server + AI Agent Skill** — built-in `127.0.0.1:19828` JSON API and bundled MCP server for hybrid search, file read, graph traversal, and source rescan; ready-made [agent skill](https://github.com/nashsu/llm_wiki_skill) installs into Claude Code / Codex with one command (`npx skills add …`)
 
+## v0.9.12 · Graph links and search
+
+Distinguish same-name pages by path, refresh the graph from disk and retrieve cross-page edges through MCP. [v0.9.12](docs/release-0.9.12.md)
+
 ## v0.9.11 · Research checks and concurrent saves
 
 Keep settings separate for each research task, retry truncated answers and preserve same-name pages during concurrent saves. [v0.9.11](docs/release-0.9.11.md)

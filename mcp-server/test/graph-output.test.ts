@@ -17,3 +17,10 @@ test("graph pages expose every node and cross-page edges with resumable offsets"
   assert.match(last, /"target":"other-500"/)
   assert.match(last, /Next page: offset=80, edge_offset=0/)
 })
+
+test("rejects invalid edge offsets rather than skipping edges or repeating a page", () => {
+  const graph = { nodes: [], edges: [], offset: 0, limit: 40, totalCount: 0, hasMore: false }
+  for (const offset of [-1, 0.5, 1, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => formatGraph(graph, offset), /edge_offset/)
+  }
+})

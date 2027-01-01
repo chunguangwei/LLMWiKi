@@ -104,7 +104,7 @@ function indexTargets(pages: { id: string; path: string; type: string }[], root:
   const counts = new Map<string, number>()
   for (const page of pages) counts.set(page.id, (counts.get(page.id) ?? 0) + 1)
   const exact = new Map<string, string>()
-  const aliases = new Map<string, string>()
+  const aliases = new Map<string, string | null>()
   const visible = new Map<string, string | null>()
   for (const page of pages) {
     const stem = page.id
@@ -113,7 +113,12 @@ function indexTargets(pages: { id: string; path: string; type: string }[], root:
     for (const key of [page.id, path]) {
       exact.set(key, page.id)
       const alias = normalizeLinkKey(key)
-      if (!aliases.has(alias)) aliases.set(alias, page.id)
+      const existing = aliases.get(alias)
+      if (existing === undefined) aliases.set(alias, page.id)
+      else if (existing && existing !== page.id && existing.toLowerCase() === page.id.toLowerCase()) {
+        // Exact spelling still wins, but a folded lookup must not depend on scan order.
+        aliases.set(alias, null)
+      }
     }
     if (page.type !== "query") {
       const key = normalizeLinkKey(stem)

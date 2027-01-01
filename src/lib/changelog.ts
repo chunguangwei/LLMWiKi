@@ -56,6 +56,22 @@ export function highlightsFor(entry: ChangelogEntry, lang: ChangelogLang): strin
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: "0.9.12",
+    date: "2027-01-01",
+    highlights: {
+      en: [
+        "Keep same-name pages in different folders distinct. Graph and search follow path links, headings and aliases.",
+        "Graph and chat share a single scan. Refresh rereads files, and repeated links count once per pair.",
+        "MCP graph results include all nodes on the requested page and resumable batches of edges.",
+      ],
+      zh: [
+        "图谱和检索区分不同目录的同名页面，支持路径、章节和别名链接。",
+        "图谱与聊天检索共用一次文件扫描。手动刷新会重新读取文件，同一对页面的重复连线只计算一次。",
+        "MCP 图谱返回当前页全部节点，支持分段读取连线并保留跨页关系。",
+      ],
+    },
+  },
+  {
     version: "0.9.11",
     date: "2026-12-31",
     highlights: {

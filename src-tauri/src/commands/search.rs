@@ -755,9 +755,12 @@ fn blend_graph_results(
 
     // Keep path, stem and title lookups separate so an ambiguous stem cannot
     // fall through to an unrelated title or depend on directory order.
+    let mut exact = BTreeMap::new();
     let mut aliases = [BTreeMap::new(), BTreeMap::new(), BTreeMap::new()];
     for (path, page) in pages {
         let stem = file_stem(&page.path);
+        let relative = page.path.strip_prefix("wiki/").unwrap_or(&page.path);
+        exact.insert(relative.strip_suffix(".md").unwrap_or(relative), path);
         for (tier, alias) in [page.path.as_str(), stem.as_str(), page.title.as_str()]
             .into_iter()
             .enumerate()
@@ -776,8 +779,14 @@ fn blend_graph_results(
     let mut adjacency = BTreeMap::<String, BTreeSet<String>>::new();
     for (source, page) in pages {
         for link in &page.links {
-            let key = normalize_graph_alias(link);
-            let Some(Some(target)) = aliases.iter().find_map(|tier| tier.get(&key)).copied() else {
+            let raw = link.split(['|', '#']).next().unwrap_or_default().trim().replace('\\', "/");
+            let raw = raw.strip_prefix("./").unwrap_or(&raw);
+            let raw = raw.strip_prefix("wiki/").unwrap_or(raw);
+            let raw = raw.strip_suffix(".md").unwrap_or(raw);
+            let Some(target) = exact.get(raw).copied().or_else(|| {
+                let key = normalize_graph_alias(link);
+                aliases.iter().find_map(|tier| tier.get(&key)).copied().flatten()
+            }) else {
                 continue;
             };
             if source == target {
@@ -2337,6 +2346,26 @@ mod tests {
                 assert_eq!(hits[1].path, "wiki/a/same.md");
             }
         }
+    }
+
+    #[test]
+    fn graph_search_keeps_exact_paths_when_normalized_paths_collide() {
+        let mut pages = BTreeMap::new();
+        for path in ["wiki/start.md", "wiki/a/One Two.md", "wiki/a/one-two.md"] {
+            pages.insert(
+                path.to_string(),
+                GraphPage {
+                    path: path.to_string(),
+                    title: path.to_string(),
+                    content: String::new(),
+                    links: vec![],
+                },
+            );
+        }
+        pages.get_mut("wiki/start.md").unwrap().links = vec!["wiki/a/One Two.md#part".into()];
+        let mut hits = vec![result("wiki/start.md")];
+        assert_eq!(blend_graph_results(&mut hits, &pages, 5, 0, false), 1);
+        assert_eq!(hits[1].path, "wiki/a/One Two.md");
     }
 
     #[test]

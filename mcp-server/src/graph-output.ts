@@ -4,6 +4,9 @@ import type { ApiGraphResponse } from "./api-client.js"
 // would silently skip the rest of every page when advancing the offset.
 export function formatGraph(graph: ApiGraphResponse, edgeOffset = 0): string {
   const { nodes, edges, offset, totalCount, hasMore } = graph
+  if (!Number.isSafeInteger(edgeOffset) || edgeOffset < 0 || (edgeOffset > 0 && edgeOffset >= edges.length)) {
+    throw new RangeError("Invalid edge_offset for this page. Restart at edge_offset=0.")
+  }
   const pageEdges = edges.slice(edgeOffset, edgeOffset + 500)
   const nextEdge = edgeOffset + pageEdges.length
   return [
