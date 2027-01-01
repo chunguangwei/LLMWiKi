@@ -12,3 +12,8 @@
 ## 验证
 
 干净安装、桌面前端构建、2,933 项前端测试、27 项 MCP 测试和 1 项清理测试通过。未调用真实模型。
+
+- [三平台 CI](https://github.com/chunguangwei/LLMWiKi/actions/runs/53081850347) 通过。Rust 测试在 macOS 和 Linux 各通过 498 项，Windows 通过 480 项，每个平台各忽略 2 项。
+- [发布构建](https://github.com/chunguangwei/LLMWiKi/actions/runs/53082706346) 于北京时间 2027-01-01 12:29 发布正式版。macOS ARM64、Windows x64、Linux x64 和 ARM64 以及浏览器扩展均已打包，21 个发布文件均非空。
+- 公开更新清单指向 v0.9.12，13 个平台条目的下载地址和 9 份签名与发布附件一致。核对了清单、签名文件和扩展压缩包的 SHA-256，检查了扩展版本和入口文件。未独立验签或逐平台实机安装。
+- 发布成功后自动删除本机 dist 和两份 TypeScript 增量构建缓存。
